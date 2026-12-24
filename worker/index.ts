@@ -135,7 +135,7 @@ async function ask(env: Env, instance: string, path: string): Promise<Response> 
     });
   } catch (error) {
     console.error("referee failed", error);
-    return refuse(503, "The referee did not answer. Try that square again.");
+    return refuse(503, "The game did not answer. Try that square again.");
   }
 }
 

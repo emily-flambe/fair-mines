@@ -107,7 +107,7 @@ async function open(i) {
   const asked = game;
   squares[i].classList.add("asked");
   const slow = setTimeout(() => {
-    if (asked === game) say("ready", "Waking the referee", "It sleeps when nobody is playing. This takes a few seconds.");
+    if (asked === game) say("ready", "Waking the game up", "It sleeps when nobody is playing. This takes a few seconds.");
   }, 1500);
   try {
     const reply = await fetch(`/api/play?r=${REFEREE}&board=${board.join("")}&mark=${mark}&c=${i}`);
