@@ -6,3 +6,5 @@ node_modules/
 /server.bin
 /image/fair-mines
 /planted.log
+/image/fair-mines.sha256
+/worker-configuration.d.ts

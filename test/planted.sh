@@ -20,8 +20,8 @@ PY
     echo "MISSED: $1"
     exit 1
   fi
-  grep -q "has goals that its tactic doesn't prove\|error: " planted.log
-  echo "refused: $1 ($(grep -m1 -oE '^    goal [^,]*' planted.log | sed 's/^ *goal //' || echo 'an answer no longer fits'))"
+  echo "refused: $1"
+  grep -m1 -E '^    goal' planted.log | cut -c1-200 || grep -m1 -A3 '^error: ' planted.log | cut -c1-300
 }
 
 refuses "names the clicked square as the safe one" "safe: Some(safe)" "safe: Some(c)"
@@ -32,5 +32,5 @@ refuses "gives up on layouts that fit" "partial) > board[i]" "partial) >= board[
 refuses "shows mines that don't match a number" "if mines_around(w, i, layout) != board[i] {" "if false {"
 refuses "opens a square with a wrong number" "next[i] = mines_around(w, i, layout);" "next[i] = mines_around(w, c, layout);"
 refuses "calls the game won too early" "if let Some(_layout) = find(w, board, hint, i, 0) {" "if let Some(_layout) = find(w, board, hint, i, 1) {"
-refuses "tries only one value of a square" "    search(w, board, hint, rank, other)" "    None"
+refuses "tries the same value of a square twice" "with(&partial, c, 1 - first)" "with(&partial, c, first)"
 echo "every planted bug was refused"

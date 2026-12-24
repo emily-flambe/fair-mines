@@ -1,21 +1,71 @@
-import { Container, getContainer } from "@cloudflare/containers";
-
-export class Referee extends Container {
-  defaultPort = 8080;
-  sleepAfter = "10m";
-  enableInternet = false;
-}
-
-interface Env {
-  REFEREE: DurableObjectNamespace<Referee>;
-  ASSETS: Fetcher;
-}
+import { DurableObject } from "cloudflare:workers";
 
 const WIDTH = 9;
 const SQUARES = WIDTH * WIDTH;
 const MINE_CHANCE = 0.2;
+
 const INSTANCES = 3;
-const TIMEOUT_MS = 25_000;
+const PORT = 8080;
+const IDLE_MS = 10 * 60 * 1000;
+const START_ATTEMPTS = 75;
+const ANSWER_MS = 10_000;
+
+/** Runs one container, whose only program is the proved server. */
+export class Referee extends DurableObject<Env> {
+  private starting: Promise<void> | undefined;
+  private isReady = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    const container = ctx.container!;
+    if (container.running) {
+      void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(IDLE_MS));
+    }
+  }
+
+  async ask(path: string): Promise<{ status: number; body: string }> {
+    const container = this.ctx.container!;
+    if (!container.running || !this.isReady) {
+      this.starting ??= this.start().finally(() => (this.starting = undefined));
+      await this.starting;
+    }
+    try {
+      const reply = await container
+        .getTcpPort(PORT)
+        .fetch(`http://referee${path}`, { signal: AbortSignal.timeout(ANSWER_MS) });
+      return { status: reply.status, body: await reply.text() };
+    } catch (error) {
+      // A search that runs on would hold the container. The next try gets another hint, which avoids it.
+      this.isReady = false;
+      await container.destroy("the referee did not answer");
+      throw error;
+    }
+  }
+
+  private async start(): Promise<void> {
+    const container = this.ctx.container!;
+    this.isReady = false;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < START_ATTEMPTS; attempt++) {
+      try {
+        if (!container.running) {
+          container.start({ image: container.images.base, instance: "lite", enableInternet: false });
+          await container.setInactivityTimeout(IDLE_MS);
+        }
+        const reply = await container
+          .getTcpPort(PORT)
+          .fetch("http://referee/health", { signal: AbortSignal.timeout(1000) });
+        await reply.body?.cancel();
+        this.isReady = reply.ok;
+        if (reply.ok) return;
+      } catch (error) {
+        lastError = error;
+      }
+      await scheduler.wait(200);
+    }
+    throw new Error("the referee did not start", { cause: lastError });
+  }
+}
 
 /** A random layout for the referee to imitate. It needn't fit the board. */
 function randomHint(board: string, click: number): string {
@@ -33,11 +83,9 @@ async function ask(env: Env, path: string): Promise<Response> {
   const name = `referee-${Math.floor(Math.random() * INSTANCES)}`;
   const started = Date.now();
   try {
-    const reply = await getContainer(env.REFEREE, name).fetch(
-      new Request(`http://referee${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) }),
-    );
-    return new Response(await reply.text(), {
-      status: reply.status,
+    const { status, body } = await env.REFEREE.getByName(name).ask(path);
+    return new Response(body, {
+      status,
       headers: {
         "content-type": "application/json",
         "cache-control": "no-store",
@@ -60,7 +108,7 @@ export default {
       return env.ASSETS.fetch(request);
     }
     const board = url.searchParams.get("board") ?? "";
-    const click = Number(url.searchParams.get("c") ?? NaN);
+    const click = Number(url.searchParams.get("c") || NaN);
     if (!/^[0-9]{81}$/.test(board) || !Number.isInteger(click) || click < 0 || click >= SQUARES) {
       return Response.json({ error: "bad request" }, { status: 400 });
     }
