@@ -32,13 +32,14 @@ The proof has these limits:
 | `image/` | A container image with that one executable and nothing else |
 | `worker/` | A Cloudflare Worker that passes clicks to the container |
 | `public/` | The page |
+| `toolchain/` | The compiler's bootstrap, in steps that several CI jobs can share |
 | `test/` | `oracle.mjs` compares the server with brute force. `planted.sh` plants bugs and checks that the prover refuses each. |
 
 The referee's search is split so that its heuristics need no proof. `advice`, `ranks`, `crowded` and the hint from the Worker decide only which square and value to try first. They affect which fitting layout you get, and never whether you live.
 
 ## Building
 
-Rattle runs only on x86-64 Linux and has no official binaries, so CI does the building. The `Toolchain` workflow bootstraps the compiler from Anthropic's source, which takes about four hours, and publishes it as the release `toolchain`. The `Prove` workflow uses that compiler. On `main` it publishes the proved executable as the release `server`.
+Rattle runs only on x86-64 Linux and has no official binaries, so CI does the building. The `Toolchain` workflow bootstraps the compiler from Anthropic's source, which takes four to eight hours, and publishes it as the release `toolchain`. The `Prove` workflow uses that compiler. On `main` it publishes the proved executable as the release `server`.
 
 To work on a proof, check out Rattle at `../rattle-src` with the compiler at `rattle/build/rattle`, and run:
 
