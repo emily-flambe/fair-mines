@@ -1,0 +1,113 @@
+-- The rules of Fair Mines. This file and the contract of `play` are all that you need to read to know what is proved.
+
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌%◌, ◌&&◌, ◌+◌, ◌-◌,
+    ◌/◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero
+from native.List use get_elem?, set
+from Rattle.referee.types use Boom, Broken, Opened, Refused, Turn
+
+-- Square `i` of a list has the value `v`.
+abbrev pub at : List ℕ → ℕ → ℕ → Type 0
+at squares i v = get_elem? squares i ≡ Some v
+
+-- Two rows, or two columns, that are the same or next to each other.
+unfoldable pub close : ℕ → ℕ → Bool
+close a b = leb (a - b) 1 && leb (b - a) 1
+
+-- On a board with `w` squares to a row, squares `i` and `j` touch.
+unfoldable pub near : ℕ → ℕ → ℕ → Bool
+near w i j = not (eqb i j) && (close (i / w) (j / w) && close (i % w) (j % w))
+
+-- The mines that touch square `i`, among squares whose first is `j`.
+abbrev pub mines_from : ℕ → ℕ → ℕ → List ℕ → ℕ
+mines_from _ _ _ [] = 0
+mines_from w i j (x ∷ rest) = cond (eqb x 1 && near w i j) 1 0 + mines_from w i (suc j) rest
+
+abbrev pub mines_around : ℕ → ℕ → List ℕ → ℕ
+mines_around w i layout = mines_from w i 0 layout
+
+-- A layout fits a board if each open square is clear and counts its mines rightly.
+-- A hidden square (9) may be clear (0) or a mine (1).
+pub record Fits (w : ℕ) (board layout : List ℕ) : Type 0 where
+  pub same_size : length layout ≡ length board
+  pub hidden : (i : ℕ) → at board i 9 → at layout i 0 ⊎ at layout i 1
+  pub shown : (i v : ℕ) → at board i v → v ≢ 9 → at layout i 0 × (mines_around w i layout ≡ v)
+
+-- Square `s` is clear in every layout that fits.
+abbrev pub Safe : ℕ → List ℕ → ℕ → Type 0
+Safe w board s = (layout : List ℕ) → Fits w board layout → at layout s 0
+
+-- Square `s` is a mine in every layout that fits.
+abbrev pub Doomed : ℕ → List ℕ → ℕ → Type 0
+Doomed w board s = (layout : List ℕ) → Fits w board layout → at layout s 1
+
+-- Some layout that fits has `v` at square `s`.
+abbrev pub CouldBe : ℕ → List ℕ → ℕ → ℕ → Type 0
+CouldBe w board s v = (layout : List ℕ) × Fits w board layout × at layout s v
+
+-- Every hidden square could be a mine, so no click is safe.
+abbrev pub MustGuess : ℕ → List ℕ → Type 0
+MustGuess w board = (s : ℕ) → at board s 9 → CouldBe w board s 1
+
+-- Every hidden square is a mine for certain.
+abbrev pub Finished : ℕ → List ℕ → Type 0
+Finished w board = (s : ℕ) → at board s 9 → Doomed w board s
+
+abbrev pub Unfinished : ℕ → List ℕ → Type 0
+Unfinished w board = (s : ℕ) × at board s 9 × CouldBe w board s 0
+
+-- No open square ever changes.
+abbrev pub Kept : List ℕ → List ℕ → Type 0
+Kept board next = (i v : ℕ) → at board i v → v ≢ 9 → at next i v
+
+-- What a turn has to be when square `c` is opened by `layout`.
+abbrev pub Opens : ℕ → List ℕ → List ℕ → ℕ → Bool → Turn → Type 0
+Opens w board layout c guessed (Opened shown next told won) =
+    (shown ≡ layout) × (told ≡ guessed) × Fits w next layout × Kept board next × at next c (mines_around w c layout)
+    × (won ≡ true → Finished w next) × (won ≡ false → Unfinished w next)
+Opens _ _ _ _ _ (Boom _ _) = ⊥
+Opens _ _ _ _ _ Broken = ⊥
+Opens _ _ _ _ _ Refused = ⊥
+
+-- The referee's promise, for a click on square `c`.
+abbrev pub Fair : ℕ → List ℕ → ℕ → Turn → Type 0
+-- You lose with a layout that fits all that you saw, and only if another square was safe for certain,
+Fair w board c (Boom layout (Some safe)) =
+    Fits w board layout × at layout c 1 × at board safe 9 × Safe w board safe
+-- or if the square that you clicked was a mine for certain.
+Fair w board c (Boom layout None) = Fits w board layout × at layout c 1 × Doomed w board c
+-- You live only if your square was safe for certain, or if you had to guess.
+Fair w board c (Opened layout next guessed won) =
+    Fits w board layout × at layout c 0 × (guessed ≡ false → Safe w board c) × (guessed ≡ true → MustGuess w board)
+    × Opens w board layout c guessed (Opened layout next guessed won)
+Fair w board _ Broken = (layout : List ℕ) → Fits w board layout → ⊥
+Fair w board c Refused = (w ≡ 0) ⊎ (at board c 9 → ⊥)
+
+-- What follows is only for the proofs.
+
+-- The squares that touch `i` and aren't known to be clear.
+abbrev pub maybe_from : ℕ → ℕ → ℕ → List ℕ → ℕ
+maybe_from _ _ _ [] = 0
+maybe_from w i j (x ∷ rest) = cond (not (eqb x 0) && near w i j) 1 0 + maybe_from w i (suc j) rest
+
+abbrev pub maybe_around : ℕ → ℕ → List ℕ → ℕ
+maybe_around w i partial = maybe_from w i 0 partial
+
+abbrev pub blank : List ℕ → List ℕ
+blank [] = []
+blank (x ∷ rest) = cond (eqb x 9) 2 0 ∷ blank rest
+
+-- A layout agrees with a partial one, where 2 is unknown.
+abbrev pub Extends : List ℕ → List ℕ → Type 0
+Extends partial layout = (i v : ℕ) → at partial i v → v ≢ 2 → at layout i v
+
+abbrev pub Impossible : ℕ → List ℕ → List ℕ → Type 0
+Impossible w board partial = (layout : List ℕ) → Fits w board layout → Extends partial layout → ⊥
+
+abbrev pub unknowns : List ℕ → ℕ
+unknowns [] = 0
+unknowns (x ∷ rest) = cond (eqb x 2) 1 0 + unknowns rest
+
+abbrev pub placed : List ℕ → ℕ → ℕ → List ℕ
+placed squares c v = set squares c v

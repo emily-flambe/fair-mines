@@ -1,0 +1,7 @@
+"""Fair Mines. Rattle is expected in ../rattle-src, with its compiler at rattle/build/rattle."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle-src/rattle",
+)

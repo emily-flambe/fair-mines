@@ -1,0 +1,47 @@
+# Builds the Rattle compiler from Anthropic's source, and publishes it as the release "toolchain".
+# That takes four to eight hours, and a job may take six, so up to three jobs share the work.
+name: Toolchain
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolchain
+
+jobs:
+  leg-1:
+    uses: ./.github/workflows/toolchain-leg.yml
+    with: { run: full, leg: 1, minutes: 325 }
+  leg-2:
+    needs: leg-1
+    if: needs.leg-1.outputs.is_done != 'true'
+    uses: ./.github/workflows/toolchain-leg.yml
+    with: { run: full, leg: 2, minutes: 325 }
+  leg-3:
+    needs: leg-2
+    if: needs.leg-2.outputs.is_done != 'true'
+    uses: ./.github/workflows/toolchain-leg.yml
+    with: { run: full, leg: 3, minutes: 325 }
+
+  publish:
+    needs: [leg-1, leg-2, leg-3]
+    if: ${{ !cancelled() && contains(needs.*.outputs.is_done, 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-compiler
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum rattle | tee rattle.sha256
+          gh release view toolchain -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create toolchain -R "$GITHUB_REPOSITORY" --prerelease --title "Rattle compiler" \
+              --notes "Bootstrapped from Anthropic's source by the Toolchain workflow."
+          gh release upload toolchain rattle rattle.sha256 -R "$GITHUB_REPOSITORY" --clobber

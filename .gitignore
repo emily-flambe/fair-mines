@@ -1,0 +1,11 @@
+/bazel-*
+/MODULE.bazel.lock
+/user.bazelrc
+node_modules/
+.wrangler/
+/server.bin
+/image/fair-mines
+/planted.log
+/image/fair-mines.sha256
+/worker-configuration.d.ts
+/.dev.vars

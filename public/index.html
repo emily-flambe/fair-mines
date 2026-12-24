@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fair Mines</title>
+<meta name="description" content="A cruel Minesweeper with a machine-checked proof that it never cheats.">
+<meta name="theme-color" content="#ffc800">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 31 29H1Z' fill='%23ffc800' stroke='%23141210' stroke-width='3' stroke-linejoin='round'/><circle cx='16' cy='20' r='5' fill='%23141210'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=Big+Shoulders+Stencil:wght@800;900&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="field">
+  <header class="sign">
+    <svg class="triangle" viewBox="0 0 120 106" aria-hidden="true">
+      <path d="M60 7 113 99H7Z" fill="none" stroke="currentColor" stroke-width="11" stroke-linejoin="round"/>
+      <circle cx="60" cy="69" r="15" fill="currentColor"/>
+      <path d="M60 45v48M36 69h48M43 52l34 34M77 52 43 86" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+    </svg>
+    <h1>Fair <br>Mines</h1>
+    <p class="lede">No mine is placed until you click. Then the referee picks mines that fit the numbers you can see, and it plays against you.</p>
+    <ul class="rules">
+      <li class="stop"><b>Guess when you didn’t have to</b> and you hit a mine.</li>
+      <li class="must"><b>Guess when you had to</b> and you live, unless that square had to be a mine.</li>
+      <li class="safe"><b>Click a square that must be clear</b> and you live.</li>
+    </ul>
+    <p class="note">The number of mines is unknown. You win when every square left has to be a mine.</p>
+  </header>
+
+  <section class="play" aria-label="Game">
+    <div class="columns" aria-hidden="true"></div>
+    <div class="rows" aria-hidden="true"></div>
+    <div class="board" role="grid" aria-label="Minefield, 9 by 9"></div>
+    <div class="tools">
+      <button type="button" id="flag" aria-pressed="false">Flag</button>
+      <button type="button" id="again">New field</button>
+    </div>
+    <div class="verdict" role="status" aria-live="polite" data-kind="ready">
+      <strong></strong><span></span>
+    </div>
+  </section>
+</main>
+
+<section class="proof">
+  <h2>It can’t cheat, and that part is proved</h2>
+  <div class="prose">
+    <p>A game that moves the mines after you click could easily lie to you. The referee is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, a Rust-like language whose compiler can refuse to build a program until its promises are proved. The referee is built that way. This is its promise, as the compiler reads it:</p>
+  </div>
+  <ol class="clauses">
+    <li>
+      <p>If you lose, the mines you are shown agree with every number on your board. Some <em>other</em> square was clear in every possible arrangement, and the game names it.</p>
+<pre><code>Fair w board c (Boom layout (Some safe)) =
+    Fits w board layout × at layout c 1
+    × at board safe 9 × Safe w board safe</code></pre>
+    </li>
+    <li>
+      <p>The only other way to lose is to click a square that was a mine in every possible arrangement.</p>
+<pre><code>Fair w board c (Boom layout None) =
+    Fits w board layout × at layout c 1
+    × Doomed w board c</code></pre>
+    </li>
+    <li>
+      <p>If you live, either your square had to be clear, or every hidden square could have been a mine and you had to guess.</p>
+<pre><code>Fair w board c (Opened layout next guessed won) =
+    Fits w board layout × at layout c 0
+    × (guessed ≡ false → Safe w board c)
+    × (guessed ≡ true → MustGuess w board) × …</code></pre>
+    </li>
+  </ol>
+  <div class="prose">
+    <p>“Every possible arrangement” means all of them. A 9 by 9 field has up to 2<sup>81</sup>, far too many to test one by one.</p>
+    <h3>What the proof leaves out</h3>
+    <p>It covers the referee’s decision, in the form that the compiler works on just before it writes machine code. The code that reads your request and writes the reply is proved memory safe, but not proved to say the right thing. This page, the Cloudflare Worker that passes on your clicks, and the network are ordinary software. Rattle itself is a research preview, and its authors list <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md">what you still have to trust</a>.</p>
+    <p><a href="https://github.com/emily-flambe/fair-mines">Read the source, the rules and the proof</a></p>
+  </div>
+</section>
+<script type="module" src="/game.js"></script>
+</body>
+</html>

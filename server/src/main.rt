@@ -1,0 +1,163 @@
+//! Serves the referee over HTTP. This crate is proved memory safe, and `referee` has the rules.
+//!
+//! `GET /play?w=9&board=99..&hint=01..&c=40` judges a click and answers in JSON.
+
+#![dialect(Rust)]
+
+use referee::{play, Turn, HIDDEN};
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+const LARGEST_REQUEST: usize = 8192;
+const MOST_SQUARES: usize = 144;
+
+fn main() -> io::Result<()> {
+    let listener = TcpListener::bind("0.0.0.0:8080")?;
+    println!("listening on 8080");
+    loop {
+        if let Ok((stream, _)) = listener.accept() {
+            thread::spawn(move || {
+                let _ = serve(stream);
+            });
+        }
+    }
+}
+
+fn serve(mut stream: TcpStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let head = read_head(&mut stream)?;
+    let (status, body) = answer(&head);
+    let reply = format!(
+        "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        status,
+        body.len(),
+        body
+    );
+    stream.write_all(reply.as_bytes())
+}
+
+fn read_head(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
+    let mut head: Vec<u8> = Vec::new();
+    let mut buffer = [0u8; 1024];
+    while head.len() < LARGEST_REQUEST && !is_whole(&head) {
+        let count = stream.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        head.extend_from_slice(&buffer[..count]);
+    }
+    Ok(head)
+}
+
+fn is_whole(head: &[u8]) -> bool {
+    let n = head.len();
+    n >= 4 && head[n - 4] == b'\r' && head[n - 3] == b'\n' && head[n - 2] == b'\r' && head[n - 1] == b'\n'
+}
+
+fn answer(head: &[u8]) -> (&'static str, String) {
+    let target = target_of(head);
+    if target.starts_with(b"/health") {
+        return ("200 OK", String::from("{\"ok\":true}"));
+    }
+    if !target.starts_with(b"/play?") {
+        return ("404 Not Found", String::from("{\"error\":\"not found\"}"));
+    }
+    let query = &target[6..];
+    let w = number(field(query, b"w="));
+    let board = digits(field(query, b"board="));
+    let hint = digits(field(query, b"hint="));
+    let c = number(field(query, b"c="));
+    if w == 0 || board.is_empty() || board.len() > MOST_SQUARES || board.len() % w != 0 {
+        return ("400 Bad Request", String::from("{\"error\":\"bad board\"}"));
+    }
+    ("200 OK", show(play(w, &board, &hint, c)))
+}
+
+/// What stands between the first two spaces.
+fn target_of(head: &[u8]) -> &[u8] {
+    let mut start = 0;
+    while start < head.len() && head[start] != b' ' {
+        start += 1;
+    }
+    if start == head.len() {
+        return &head[..0];
+    }
+    start += 1;
+    let mut end = start;
+    while end < head.len() && head[end] != b' ' {
+        end += 1;
+    }
+    &head[start..end]
+}
+
+/// The value of a field, whose name comes with its `=`.
+fn field<'a>(query: &'a [u8], name: &[u8]) -> &'a [u8] {
+    let mut start = 0;
+    while start < query.len() {
+        let mut end = start;
+        while end < query.len() && query[end] != b'&' {
+            end += 1;
+        }
+        let part = &query[start..end];
+        if part.starts_with(name) {
+            return &part[name.len()..];
+        }
+        start = end + 1;
+    }
+    &query[..0]
+}
+
+/// The number that these digits write, or `usize::MAX`.
+fn number(text: &[u8]) -> usize {
+    if text.is_empty() || text.len() > 6 {
+        return usize::MAX;
+    }
+    let mut value = 0;
+    for &byte in text {
+        if !byte.is_ascii_digit() {
+            return usize::MAX;
+        }
+        value = value * 10 + (byte - b'0') as usize;
+    }
+    value
+}
+
+/// Each digit is a square. Any other byte counts as hidden.
+fn digits(text: &[u8]) -> Vec<usize> {
+    let mut squares = Vec::new();
+    for &byte in text {
+        squares.push(if byte.is_ascii_digit() { (byte - b'0') as usize } else { HIDDEN });
+    }
+    squares
+}
+
+fn show(turn: Turn) -> String {
+    match turn {
+        Turn::Boom { layout, safe } => {
+            let safe = match safe {
+                Some(square) => format!("{}", square),
+                None => String::from("null"),
+            };
+            format!("{{\"turn\":\"boom\",\"layout\":\"{}\",\"safe\":{}}}", written(&layout), safe)
+        }
+        Turn::Opened { layout, board, guessed, won } => format!(
+            "{{\"turn\":\"opened\",\"layout\":\"{}\",\"board\":\"{}\",\"guessed\":{},\"won\":{}}}",
+            written(&layout),
+            written(&board),
+            guessed,
+            won
+        ),
+        Turn::Broken => String::from("{\"turn\":\"broken\"}"),
+        Turn::Refused => String::from("{\"turn\":\"refused\"}"),
+    }
+}
+
+fn written(squares: &[usize]) -> String {
+    let mut text = String::new();
+    for &square in squares {
+        text.push((b'0' + (square % 10) as u8) as char);
+    }
+    text
+}
