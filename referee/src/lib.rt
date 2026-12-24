@@ -121,20 +121,57 @@ fn is_won(w: usize, board: &[usize], hint: &[usize]) -> bool
     true
 }
 
-/// Finds a hidden square that is safe in every layout.
-fn safe_square(w: usize, board: &[usize], hint: &[usize]) -> Option<usize>
+/// Finds a hidden square that is safe in every layout. `mined` is any layout that fits.
+fn safe_square(w: usize, board: &[usize], mined: &[usize]) -> Option<usize>
     requires positive { 0 < w }
+    requires fits { specs.Fits w board.now mined.now }
     ensures some { (s : ℕ) → result ≡ Some s → specs.at board.now s 9 × specs.Safe w board.now s }
     ensures none { result ≡ None → specs.MustGuess w board.now }
 {
+    // Each layout shows that all of its mines could be mines, so few squares need a search.
+    let mut seen = mined.to_vec();
     for i in 0..board.len() {
         if board[i] == HIDDEN {
-            let Some(_layout) = find(w, board, hint, i, 1) else {
-                return Some(i);
-            };
+            if seen[i] != 1 {
+                let Some(layout) = find(w, board, &crowded(w, board, &seen), i, 1) else {
+                    return Some(i);
+                };
+                seen = layout;
+            }
         }
     }
     None
+}
+
+/// A hint with a mine wherever no number is near, and otherwise like `layout`.
+fn crowded(w: usize, board: &[usize], layout: &[usize]) -> Vec<usize>
+    requires positive { 0 < w }
+{
+    let mut hint = Vec::new();
+    for i in 0..board.len() {
+        hint.push(if has_number(w, board, i) { look(layout, i) } else { 1 });
+    }
+    hint
+}
+
+/// Whether an open square is beside `i`.
+fn has_number(w: usize, board: &[usize], i: usize) -> bool
+    requires positive { 0 < w }
+{
+    for side in 0..9 {
+        let j = beside(w, i, side);
+        if j < board.len() {
+            if board[j] != HIDDEN {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The number at `i`, or `usize::MAX` past the end.
+fn look(squares: &[usize], i: usize) -> usize {
+    if i < squares.len() { squares[i] } else { usize::MAX }
 }
 
 /// Finds a layout that fits the board and has `v` at `c`, if there is one.
@@ -146,7 +183,11 @@ fn find(w: usize, board: &[usize], hint: &[usize], c: usize, v: usize) -> Option
     ensures none { result ≡ None → (m : List ℕ) → specs.Fits w board.now m → specs.at m c v → ⊥ }
 {
     let start = blank(board);
-    search(w, board, hint, with(&start, c, v))
+    let first = with(&start, c, v);
+    if is_stuck(w, board, &first, c) {
+        return None;
+    }
+    search(w, board, hint, &ranks(w, board, c), first)
 }
 
 /// The squares that the board settles are 0, and the others are unknown.
@@ -170,13 +211,13 @@ fn with(squares: &[usize], c: usize, v: usize) -> Vec<usize>
 }
 
 /// Finds a layout that fits the board and agrees with `partial` wherever that is known.
-fn search(w: usize, board: &[usize], hint: &[usize], partial: Vec<usize>) -> Option<Vec<usize>>
+fn search(w: usize, board: &[usize], hint: &[usize], rank: &[usize], partial: Vec<usize>) -> Option<Vec<usize>>
     requires positive { 0 < w }
     requires sizes { length partial ≡ length board.now }
     ensures some { (m : List ℕ) → result ≡ Some m → specs.Fits w board.now m × specs.Extends partial m }
     ensures none { result ≡ None → specs.Impossible w board.now partial }
 {
-    let Some(c) = pick(w, board, &partial) else {
+    let Some(c) = pick(w, board, rank, &partial) else {
         if accepts(w, board, &partial) {
             return Some(partial);
         }
@@ -185,7 +226,7 @@ fn search(w: usize, board: &[usize], hint: &[usize], partial: Vec<usize>) -> Opt
     let first = wanted(hint, c);
     let one = with(&partial, c, first);
     if !is_stuck(w, board, &one, c) {
-        if let Some(found) = search(w, board, hint, one) {
+        if let Some(found) = search(w, board, hint, rank, one) {
             return Some(found);
         }
     }
@@ -193,7 +234,7 @@ fn search(w: usize, board: &[usize], hint: &[usize], partial: Vec<usize>) -> Opt
     if is_stuck(w, board, &other, c) {
         return None;
     }
-    search(w, board, hint, other)
+    search(w, board, hint, rank, other)
 }
 
 fn wanted(hint: &[usize], c: usize) -> usize
@@ -252,12 +293,12 @@ fn accepts(w: usize, board: &[usize], layout: &[usize]) -> bool
 }
 
 /// Picks an unknown square, if there is one. Which one matters only for speed.
-fn pick(w: usize, board: &[usize], partial: &[usize]) -> Option<usize>
+fn pick(w: usize, board: &[usize], rank: &[usize], partial: &[usize]) -> Option<usize>
     requires positive { 0 < w }
     ensures some { (c : ℕ) → result ≡ Some c → specs.at partial.now c 2 }
     ensures none { result ≡ None → (k : ℕ) → specs.at partial.now k 2 → ⊥ }
 {
-    let tip = advice(w, board, partial);
+    let tip = advice(w, board, rank, partial);
     if tip < partial.len() {
         if partial[tip] == UNKNOWN {
             return Some(tip);
@@ -271,40 +312,101 @@ fn pick(w: usize, board: &[usize], partial: &[usize]) -> Option<usize>
     None
 }
 
-/// An unknown square beside the number that leaves the fewest choices. No proof relies on this.
-fn advice(w: usize, board: &[usize], partial: &[usize]) -> usize
+/// An unknown square beside a number: one that is forced if there is any, and then the one of the lowest rank.
+/// No proof relies on this.
+fn advice(w: usize, board: &[usize], rank: &[usize], partial: &[usize]) -> usize
     requires positive { 0 < w }
 {
-    let mut best = partial.len();
-    let mut fewest = 100;
+    let mut best = usize::MAX;
+    let mut best_key = usize::MAX;
     for i in 0..board.len() {
         if board[i] != HIDDEN {
             let mut mines: usize = 0;
             let mut unknown: usize = 0;
-            let mut last = partial.len();
+            let mut nearest = usize::MAX;
+            let mut nearest_rank = usize::MAX;
             'sides: for side in 0..9 {
                 let j = beside(w, i, side);
-                if j < partial.len() {
-                    if partial[j] == 1 {
-                        mines = mines.wrapping_add(1);
-                    }
-                    if partial[j] == UNKNOWN {
-                        unknown = unknown.wrapping_add(1);
-                        last = j;
+                let square = look(partial, j);
+                if square == 1 {
+                    mines = mines.wrapping_add(1);
+                }
+                if square == UNKNOWN {
+                    unknown = unknown.wrapping_add(1);
+                    if look(rank, j) < nearest_rank {
+                        nearest_rank = look(rank, j);
+                        nearest = j;
                     }
                 }
             }
             if unknown > 0 {
                 let is_forced = mines == board[i] || mines.wrapping_add(unknown) == board[i];
-                let choices = if is_forced { 0 } else { unknown };
-                if choices < fewest {
-                    fewest = choices;
-                    best = last;
+                let key = if is_forced { nearest_rank } else { nearest_rank.wrapping_add(board.len()) };
+                if key < best_key {
+                    best_key = key;
+                    best = nearest;
                 }
             }
         }
     }
     best
+}
+
+/// Ranks the hidden squares outward from `start`, where each number links the squares around it.
+/// So a search meets a contradiction near `start` before it tries squares that don't matter to it.
+fn ranks(w: usize, board: &[usize], start: usize) -> Vec<usize>
+    requires positive { 0 < w }
+{
+    let unranked = board.len();
+    let mut rank = Vec::new();
+    for _i in 0..board.len() {
+        rank.push(unranked);
+    }
+    let mut queue = Vec::new();
+    enqueue(&mut rank, &mut queue, start);
+    'heads: for head in 0..board.len() {
+        if head >= queue.len() {
+            enqueue(&mut rank, &mut queue, next_start(w, board, &rank));
+        }
+        let from = look(&queue, head);
+        'numbers: for side in 0..9 {
+            let number = beside(w, from, side);
+            if look(board, number) < HIDDEN {
+                'linked: for other in 0..9 {
+                    let square = beside(w, number, other);
+                    if look(board, square) == HIDDEN {
+                        if look(&rank, square) == unranked {
+                            enqueue(&mut rank, &mut queue, square);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    rank
+}
+
+fn enqueue(rank: &mut Vec<usize>, queue: &mut Vec<usize>, square: usize) {
+    if square < rank.len() {
+        rank[square] = queue.len();
+        queue.push(square);
+    }
+}
+
+/// A hidden square beside a number that has no rank yet, or `usize::MAX`.
+fn next_start(w: usize, board: &[usize], rank: &[usize]) -> usize
+    requires positive { 0 < w }
+{
+    for i in 0..board.len() {
+        if board[i] == HIDDEN {
+            if look(rank, i) == board.len() {
+                if has_number(w, board, i) {
+                    return i;
+                }
+            }
+        }
+    }
+    usize::MAX
 }
 
 /// One of the nine squares around `i`, or a number past the end of any board.

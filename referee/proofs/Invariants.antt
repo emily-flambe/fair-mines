@@ -2,13 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use
-    List, Some, false, length, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    List, length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.referee.crate.given use
     accepts-given, blank-given, is_won-given, maybe_around-given, mines_around-given, pick-given, reveal-given,
     safe_square-given, search-given
 from Rattle.referee.specs use
     CouldBe, Doomed, Fits, Kept, at, blank as blank_of, maybe_from, mines_around as mines_at, mines_from, unknowns
-from native.List use get_elem?
+from RattleOwnership.References use RefValue
 from std.List use ◌++◌
 
 abbrev pub reveal {𝓁} : reveal-given {𝓁, _}
@@ -29,7 +29,9 @@ is_won = record {
 
 abbrev pub safe_square {𝓁} : safe_square-given {𝓁, _}
 safe_square = record {
-  loop-i = λ now. (s : ℕ) → s < now.i → at now.board.now s 9 → CouldBe now.w now.board.now s 1;
+  loop-i = λ now.
+      ((s : ℕ) → s < now.i → at now.board.now s 9 → CouldBe now.w now.board.now s 1)
+      × Fits now.w now.board.now now.seen;
 }
 
 abbrev pub blank {𝓁} : blank-given {𝓁, _}
@@ -47,7 +49,7 @@ accepts = record {
 
 abbrev pub pick {𝓁} : pick-given {𝓁, _}
 pick = record {
-  loop-i = λ now. (k : ℕ) → k < now.i → at now.partial.now k 2 → false ≡ true;
+  loop-i = λ now. (k : ℕ) → k < now.i → at now.partial.now k 2 → ⊥;
 }
 
 abbrev pub mines_around {𝓁} : mines_around-given {𝓁, _}
@@ -64,5 +66,5 @@ maybe_around = record {
       × (now.j + length now.x-iterator ≡ length now.partial.now) × (now.count ≤ now.j);
 }
 
-abbrev pub search-size {𝓁} : ℕ → List ℕ → List ℕ → List ℕ → ℕ
-search-size _ _ _ partial = unknowns partial
+abbrev pub search-size {𝓁} : ℕ → RefValue (List ℕ) → RefValue (List ℕ) → RefValue (List ℕ) → List ℕ → ℕ
+search-size _ _ _ _ partial = unknowns partial

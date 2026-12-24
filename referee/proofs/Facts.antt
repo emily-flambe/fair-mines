@@ -92,7 +92,7 @@ pub extends_before : (partial layout : List ℕ) (c v : ℕ) → at partial c 2 
     → Extends partial layout
 extends_before partial layout c v unknown e = λ i u here known.
     elim (same_or_not i c) [
-      | inl is_c ↦ absurd (known (two_values here (subst (λ k. at partial k 2) (sym is_c) unknown)))
+      | inl is_c ↦ absurd (known (two_values {squares = partial} {i = i} here (subst (λ k. at partial k 2) (sym is_c) unknown)))
       | inr not_c ↦ e i u (at_set_other partial c i v not_c ∙ here) known
     ]
 
@@ -136,10 +136,10 @@ hidden_known w board layout i v fits here =
     elim cases [
       | inl nine ↦
           elim (fits.hidden i (subst (λ k. at board i k) nine there)) [
-            | inl clear ↦ let is = two_values here clear in omega is
-            | inr mine ↦ let is = two_values here mine in omega is
+            | inl clear ↦ let is = two_values {squares = layout} {i = i} here clear in omega is
+            | inr mine ↦ let is = two_values {squares = layout} {i = i} here mine in omega is
           ]
-      | inr shown ↦ let is = two_values here (fits.shown i x there shown).0 in omega is
+      | inr shown ↦ let is = two_values {squares = layout} {i = i} here (fits.shown i x there shown).0 in omega is
     ]
 
 -- Opening a clear square with its true number keeps the layout.
@@ -160,13 +160,101 @@ fits_opened w board layout c fits clear = record {
       ];
 }
 
-pub kept_opened : (first board : List ℕ) (c n : ℕ) → at board c 9 → Kept first board → Kept first (placed board c n)
-kept_opened first board c n hidden kept = λ i v here shown.
-    let now = kept i v here shown in
+-- An open square already has its true number, so opening any square again changes nothing.
+pub kept_opened : (w : ℕ) (board layout : List ℕ) (c : ℕ) → Fits w board layout
+    → Kept board (placed board c (mines_around w c layout))
+kept_opened w board layout c fits = λ i v here shown.
     elim (same_or_not i c) [
-      | inl is_c ↦ absurd (shown (two_values now (subst (λ k. at board k 9) (sym is_c) hidden)))
-      | inr not_c ↦ at_set_other board c i n not_c ∙ now
+      | inl is_c ↦
+          let right : v ≡ mines_around w c layout =
+            sym (fits.shown i v here shown).1 ∙ ap (λ k. mines_around w k layout) is_c in
+          let bound = at_bound board i here in
+          subst (λ k. at (placed board c (mines_around w c layout)) k v) (sym is_c)
+            (at_set_same board c (mines_around w c layout) (subst (λ k. k < length board) is_c bound) ∙ ap Some (sym right))
+      | inr not_c ↦ at_set_other board c i (mines_around w c layout) not_c ∙ here
     ]
+
+-- What `reveal` keeps true.
+abbrev pub Revealed : ℕ → List ℕ → List ℕ → ℕ → List ℕ → Type 0
+Revealed w board layout c next =
+    Fits w next layout × Kept board next × at next c (mines_around w c layout)
+
+pub revealed_first : (w : ℕ) (board layout next : List ℕ) (c n : ℕ) → Fits w board layout → at layout c 0
+    → next ≡ placed board c n → n ≡ mines_around w c layout → Revealed w board layout c next
+revealed_first w board layout next c n fits clear is count =
+    let whole : next ≡ placed board c (mines_around w c layout) = is ∙ ap (placed board c) count in
+    let bound : c < length board = subst (λ k. c < k) fits.same_size (at_bound layout c clear) in
+    subst (Revealed w board layout c) (sym whole)
+      ( fits_opened w board layout c fits clear
+      , kept_opened w board layout c fits
+      , at_set_same board c (mines_around w c layout) bound )
+
+pub revealed_next : (w : ℕ) (board layout before next : List ℕ) (c i n : ℕ) → Revealed w board layout c before
+    → at layout i 0 → next ≡ placed before i n → n ≡ mines_around w i layout → Revealed w board layout c next
+revealed_next w board layout before next c i n (fits, kept, there) clear is count =
+    let whole : next ≡ placed before i (mines_around w i layout) = is ∙ ap (placed before i) count in
+    let again = kept_opened w before layout i fits in
+    let bound : i < length before = subst (λ k. i < k) fits.same_size (at_bound layout i clear) in
+    let still : at (placed before i (mines_around w i layout)) c (mines_around w c layout) =
+      elim (same_or_not c i) [
+        | inl is_i ↦
+            subst (λ k. at (placed before i (mines_around w i layout)) k (mines_around w k layout)) (sym is_i)
+              (at_set_same before i (mines_around w i layout) bound)
+        | inr not_i ↦ at_set_other before i c (mines_around w i layout) not_i ∙ there
+      ] in
+    subst (Revealed w board layout c) (sym whole)
+      (fits_opened w before layout i fits clear, (λ k v here shown. again k v (kept k v here shown) shown), still)
+
+-- The steps of `search`, where each slice equals the vector that it borrows.
+
+pub in_range : (partial one other : List ℕ) (c v : ℕ) → one ≡ partial → other ≡ partial → at one c v
+    → c < length other
+in_range partial one other c v first second here =
+    subst (λ s. c < length s) (first ∙ sym second) (at_bound one c here)
+
+pub found_below : (partial one other next layout : List ℕ) (c v : ℕ) → one ≡ partial → other ≡ partial
+    → at one c 2 → next ≡ placed other c v → Extends next layout → Extends partial layout
+found_below partial one other next layout c v first second unknown is e =
+    extends_before partial layout c v (subst (λ s. at s c 2) first unknown)
+      (subst (λ s. Extends s layout) (is ∙ ap (λ s. placed s c v) second) e)
+
+-- If neither value of a hidden square works, then none does.
+pub neither : (w : ℕ) (board partial slice slice1 slice2 next1 next2 : List ℕ) (c v : ℕ)
+    → length partial ≡ length board → slice ≡ partial → slice1 ≡ partial → slice2 ≡ partial → at slice c 2 → v ≤ 1
+    → next1 ≡ placed slice1 c v → next2 ≡ placed slice2 c (1 - v)
+    → Impossible w board next1 → Impossible w board next2 → Impossible w board partial
+neither w board partial slice slice1 slice2 next1 next2 c v same is is1 is2 unknown bit made1 made2 no1 no2 =
+    λ layout fits e.
+      let range : c < length partial = at_bound partial c (subst (λ s. at s c 2) is unknown) in
+      let range' : c < length layout = subst (λ n. c < n) (same ∙ sym fits.same_size) range in
+      let (x, there) = has_some layout c range' in
+      let small : x ≤ 1 = hidden_known w board layout c x fits there in
+      let cases : (x ≡ v) ⊎ (x ≡ 1 - v) = omega (small, bit) in
+      elim cases [
+        | inl first ↦
+            no1 layout fits (subst (λ s. Extends s layout) (sym (made1 ∙ ap (λ s. placed s c v) is1))
+              (extends_placed partial layout c v e (subst (λ u. at layout c u) first there)))
+        | inr second ↦
+            no2 layout fits (subst (λ s. Extends s layout) (sym (made2 ∙ ap (λ s. placed s c (1 - v)) is2))
+              (extends_placed partial layout c (1 - v) e (subst (λ u. at layout c u) second there)))
+      ]
+
+pub blank_range : (board start slice : List ℕ) (c v : ℕ) → start ≡ blank board → slice ≡ start → at board c v
+    → c < length slice
+blank_range board start slice c v made is here =
+    subst (λ n. c < n) (sym (ap length (is ∙ made) ∙ length_blank board)) (at_bound board c here)
+
+pub found_there : (slice next layout : List ℕ) (c v : ℕ) → c < length slice → v ≤ 1 → next ≡ placed slice c v
+    → Extends next layout → at layout c v
+found_there slice next layout c v range bit made e =
+    placed_there slice layout c v range (λ two. absurd (omega (two, bit))) (subst (λ s. Extends s layout) made e)
+
+pub extends_start : (w : ℕ) (board start slice next layout : List ℕ) (c v : ℕ) → start ≡ blank board → slice ≡ start
+    → next ≡ placed slice c v → Fits w board layout → at layout c v → Extends next layout
+extends_start w board start slice next layout c v made is placed_is fits there =
+    subst (λ s. Extends s layout) (sym placed_is)
+      (extends_placed slice layout c v
+        (subst (λ s. Extends s layout) (sym (is ∙ made)) (extends_blank w board layout fits)) there)
 
 pub safe_unless_mine : (w : ℕ) (board : List ℕ) (s : ℕ) → at board s 9
     → ((layout : List ℕ) → Fits w board layout → at layout s 1 → ⊥) → Safe w board s

@@ -4,7 +4,208 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Facts
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.referee.crate.proofs.Facts use close_is, length_blank, length_placed, near_is
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.referee.crate.needs use
+    accepts-returns-clause-yes-goal, find-returns-clause-none-goal, find-returns-clause-some-goal,
+    find-returns-then-is_stuck-clause-none-goal, find-with-first-requires-goal,
+    is_stuck-returns-then-maybe_around-board-goal, is_stuck-returns-then-mines_around-board-goal,
+    is_won-returns-clause-yes-goal, pick-returns-clause-none-goal, play-returns-then-c-len-clause-fair-goal,
+    reveal-rounds-init-goal, reveal-squares-preserved-goal, reveal-with-next-requires-goal,
+    safe_square-returns-clause-none-goal, search-returns-clause-none-goal, search-returns-clause-some-goal,
+    search-returns-else-pick-clause-none-goal, search-returns-in-Some-clause-some-goal,
+    search-returns-then-is_stuck-clause-none-goal, search-with-one-requires-goal, search-with-other-requires-goal
+from Rattle.referee.crate.proofs.Facts use
+    Revealed, blank_range, close_is, extends_start, fewer_unknown, found_below, found_there, in_range, length_blank,
+    length_placed, near_is, neither, only_itself, revealed_first, revealed_next, too_few, too_many
+from Rattle.referee.specs use Extends, Fits, Impossible, at, placed
+from RattleGenerated.Prelude use List, Some, inl, inr, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, close_is, near_is, length_placed, length_blank)
+
+-- A loop that has passed the end has passed every square.
+passed : (squares : List ℕ) (i len k v : ℕ) → len ≡ length squares → len ≤ i → at squares k v → k < i
+passed squares i len k v is past here = let bound = at_bound squares k here in omega (bound, is, past)
+
+pub play-returns-then-c-len-clause-fair {𝓁} : play-returns-then-c-len-clause-fair-goal {𝓁}
+play-returns-then-c-len-clause-fair known =
+    inr (λ here. absurd (omega (at_bound known.args.board.now known.args.c here, known.len.ensures.value, known.if-c-len.is)))
+
+pub reveal-with-next-requires {𝓁} : reveal-with-next-requires-goal {𝓁}
+reveal-with-next-requires known =
+    subst (λ n. known.args.c < n) known.requires.fits.same_size
+      (at_bound known.args.layout.now known.args.c known.requires.clear)
+
+pub reveal-rounds-init {𝓁} : reveal-rounds-init-goal {𝓁}
+reveal-rounds-init known =
+    revealed_first known.args.w known.args.board.now known.args.layout.now known.with-next.result known.args.c
+      known.mines_around.result known.requires.fits known.requires.clear known.with-next.ensures.value
+      known.mines_around.ensures.value
+
+pub reveal-squares-preserved {𝓁} : reveal-squares-preserved-goal {𝓁}
+reveal-squares-preserved known =
+    let Good : List ℕ → Type 0 = Revealed known.args.w known.args.board.now known.args.layout.now known.args.c in
+    let same : (next : List ℕ) → next ≡ known.squares.next → Good next =
+      λ next is. subst Good (sym is) known.squares.invariant in
+    elim known.if-deref-eq9.branch [
+      | inl hidden ↦
+          elim hidden.if-layout-eq0.branch [
+            | inl clear ↦
+                elim clear.if-beside_zero.branch [
+                  | inl beside ↦
+                      revealed_next known.args.w known.args.board.now known.args.layout.now known.squares.next
+                        known.if-deref-eq9.next known.args.c known.squares.i beside.mines_around-deref_mut.result
+                        known.squares.invariant (hidden.element-layout.is ∙ ap Some clear.if-layout-eq0.is)
+                        (hidden.next-is ∙ clear.next-is ∙ beside.next-is ∙ sym beside.deref_mut.ensures.after
+                          ∙ beside.end-value
+                          ∙ ap (λ s. placed s known.squares.i beside.mines_around-deref_mut.result)
+                              beside.deref_mut.ensures.before)
+                        beside.mines_around-deref_mut.ensures.value
+                  | inr apart ↦ same _ (hidden.next-is ∙ clear.next-is ∙ apart.next-is)
+                ]
+            | inr mined ↦ same _ (hidden.next-is ∙ mined.next-is)
+          ]
+      | inr open_already ↦ same _ open_already.next-is
+    ]
+
+pub is_won-returns-clause-yes {𝓁} : is_won-returns-clause-yes-goal {𝓁}
+is_won-returns-clause-yes known = λ _ s hidden.
+    known.loop-i.invariant s
+      (passed known.args.board.now known.loop-i.i known.len.result s 9 known.len.ensures.value known.loop-i-test.is hidden)
+      hidden
+
+pub safe_square-returns-clause-none {𝓁} : safe_square-returns-clause-none-goal {𝓁}
+safe_square-returns-clause-none known = λ _ s hidden.
+    known.loop-i.invariant.0 s
+      (passed known.args.board.now known.loop-i.i known.len.result s 9 known.len.ensures.value known.loop-i-test.is hidden)
+      hidden
+
+pub find-with-first-requires {𝓁} : find-with-first-requires-goal {𝓁}
+find-with-first-requires known =
+    blank_range known.args.board.now known.blank-start.result known.deref.result.now known.args.c 9
+      known.blank-start.ensures.value known.deref.ensures.value known.requires.hidden
+
+pub find-returns-then-is_stuck-clause-none {𝓁} : find-returns-then-is_stuck-clause-none-goal {𝓁}
+find-returns-then-is_stuck-clause-none known = λ _ m fits there.
+    known.is_stuck.ensures.value known.if-is_stuck.is m fits
+      (subst (λ s. Extends s m) (sym known.deref-2.ensures.value)
+        (extends_start known.args.w known.args.board.now known.blank-start.result known.deref.result.now
+          known.with-first.result m known.args.c known.args.v known.blank-start.ensures.value known.deref.ensures.value
+          known.with-first.ensures.value fits there))
+
+pub find-returns-clause-some {𝓁} : find-returns-clause-some-goal {𝓁}
+find-returns-clause-some known = λ m is.
+    let found = known.search.ensures.some m is in
+    let range =
+      blank_range known.args.board.now known.blank-start.result known.deref.result.now known.args.c 9
+        known.blank-start.ensures.value known.deref.ensures.value known.requires.hidden in
+    ( found.0
+    , found_there known.deref.result.now known.with-first.result m known.args.c known.args.v range known.requires.bit
+        known.with-first.ensures.value found.1 )
+
+pub find-returns-clause-none {𝓁} : find-returns-clause-none-goal {𝓁}
+find-returns-clause-none known = λ is m fits there.
+    known.search.ensures.none is m fits
+      (extends_start known.args.w known.args.board.now known.blank-start.result known.deref.result.now
+        known.with-first.result m known.args.c known.args.v known.blank-start.ensures.value known.deref.ensures.value
+        known.with-first.ensures.value fits there)
+
+pub search-returns-else-pick-clause-none {𝓁} : search-returns-else-pick-clause-none-goal {𝓁}
+search-returns-else-pick-clause-none known = λ _ m fits e.
+    let alone : m ≡ known.args.partial =
+      only_itself known.args.partial m (fits.same_size ∙ sym known.requires.sizes) e
+        (λ k two. known.pick-c.ensures.none known.in-None.is k
+          (subst (λ s. at s k 2) (sym known.deref.ensures.value) two)) in
+    known.accepts.ensures.no known.if-accepts.is
+      (subst (Fits known.args.w known.args.board.now) (alone ∙ sym known.deref-else-pick.ensures.value) fits)
+
+pub search-with-one-requires {𝓁} : search-with-one-requires-goal {𝓁}
+search-with-one-requires known =
+    in_range known.args.partial known.deref.result.now known.deref-2.result.now known.in-Some.field-0 2
+      known.deref.ensures.value known.deref-2.ensures.value
+      (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is)
+
+pub search-with-other-requires {𝓁} : search-with-other-requires-goal {𝓁}
+search-with-other-requires known =
+    in_range known.args.partial known.deref.result.now known.deref-4.result.now known.in-Some.field-0 2
+      known.deref.ensures.value known.deref-4.ensures.value
+      (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is)
+
+pub search-returns-in-Some-clause-some {𝓁} : search-returns-in-Some-clause-some-goal {𝓁}
+search-returns-in-Some-clause-some known = λ m is.
+    let found = known.search.ensures.some m (known.in-Some-search.is ∙ is) in
+    ( found.0
+    , found_below known.args.partial known.deref.result.now known.deref-2.result.now known.with-one.result m
+        known.in-Some.field-0 known.wanted-first.result known.deref.ensures.value known.deref-2.ensures.value
+        (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is) known.with-one.ensures.value found.1 )
+
+pub search-returns-clause-some {𝓁} : search-returns-clause-some-goal {𝓁}
+search-returns-clause-some known = λ m is.
+    let found = known.search-2.ensures.some m is in
+    ( found.0
+    , found_below known.args.partial known.deref.result.now known.deref-4.result.now known.with-other.result m
+        known.in-Some.field-0 (1 - known.wanted-first.result) known.deref.ensures.value known.deref-4.ensures.value
+        (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is) known.with-other.ensures.value found.1 )
+
+pub search-returns-then-is_stuck-clause-none {𝓁} : search-returns-then-is_stuck-clause-none-goal {𝓁}
+search-returns-then-is_stuck-clause-none known = λ _.
+    let no : List ℕ → Type 0 = Impossible known.args.w known.args.board.now in
+    let no1 : no known.with-one.result =
+      elim known.if-not-is_stuck.branch [
+        | inl way ↦ way.search.ensures.none way.in-None-search.is
+        | inr way ↦ subst no known.deref-3.ensures.value (known.is_stuck.ensures.value way.if-not-is_stuck.is)
+      ] in
+    let no2 : no known.with-other.result =
+      subst no known.deref-5.ensures.value (known.is_stuck-2.ensures.value known.if-is_stuck.is) in
+    neither known.args.w known.args.board.now known.args.partial known.deref.result.now known.deref-2.result.now
+      known.deref-4.result.now known.with-one.result known.with-other.result known.in-Some.field-0
+      known.wanted-first.result known.requires.sizes known.deref.ensures.value known.deref-2.ensures.value
+      known.deref-4.ensures.value (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is)
+      known.wanted-first.ensures.value known.with-one.ensures.value known.with-other.ensures.value no1 no2
+
+pub search-returns-clause-none {𝓁} : search-returns-clause-none-goal {𝓁}
+search-returns-clause-none known = λ is.
+    let no : List ℕ → Type 0 = Impossible known.args.w known.args.board.now in
+    let no1 : no known.with-one.result =
+      elim known.if-not-is_stuck.branch [
+        | inl way ↦ way.search.ensures.none way.in-None-search.is
+        | inr way ↦ subst no known.deref-3.ensures.value (known.is_stuck.ensures.value way.if-not-is_stuck.is)
+      ] in
+    neither known.args.w known.args.board.now known.args.partial known.deref.result.now known.deref-2.result.now
+      known.deref-4.result.now known.with-one.result known.with-other.result known.in-Some.field-0
+      known.wanted-first.result known.requires.sizes known.deref.ensures.value known.deref-2.ensures.value
+      known.deref-4.ensures.value (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is)
+      known.wanted-first.ensures.value known.with-one.ensures.value known.with-other.ensures.value no1
+      (known.search-2.ensures.none is)
+
+pub is_stuck-returns-then-mines_around-board {𝓁} : is_stuck-returns-then-mines_around-board-goal {𝓁}
+is_stuck-returns-then-mines_around-board known = λ _.
+    too_many known.args.w known.args.board.now known.args.partial.now known.loop-i.i known.element-board.value
+      known.requires.sizes known.element-board.is known.if-board-ne9.is
+      (subst (λ n. known.element-board.value < n) known.mines_around.ensures.value known.if-mines_around-board.is)
+
+pub is_stuck-returns-then-maybe_around-board {𝓁} : is_stuck-returns-then-maybe_around-board-goal {𝓁}
+is_stuck-returns-then-maybe_around-board known = λ _.
+    too_few known.args.w known.args.board.now known.args.partial.now known.loop-i.i known.element-board.value
+      known.requires.sizes known.element-board.is known.if-board-ne9.is
+      (subst (λ n. n < known.element-board.value) known.maybe_around.ensures.value known.if-maybe_around-board.is)
+
+pub accepts-returns-clause-yes {𝓁} : accepts-returns-clause-yes-goal {𝓁}
+accepts-returns-clause-yes known = λ _. record {
+  same_size = known.requires.sizes;
+  hidden = λ i here.
+      known.loop-i.invariant.0 i
+        (passed known.args.board.now known.loop-i.i known.len.result i 9 known.len.ensures.value known.loop-i-test.is here)
+        here;
+  shown = λ i v here shown.
+      known.loop-i.invariant.1 i v
+        (passed known.args.board.now known.loop-i.i known.len.result i v known.len.ensures.value known.loop-i-test.is here)
+        here shown;
+}
+
+pub pick-returns-clause-none {𝓁} : pick-returns-clause-none-goal {𝓁}
+pick-returns-clause-none known = λ _ k two.
+    known.loop-i.invariant k
+      (passed known.args.partial.now known.loop-i.i known.len-2.result k 2 known.len-2.ensures.value known.loop-i-test.is two)
+      two
