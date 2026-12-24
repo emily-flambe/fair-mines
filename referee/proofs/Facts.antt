@@ -55,14 +55,14 @@ pub too_many : (w : ℕ) (board partial : List ℕ) (i v : ℕ) → length parti
     → v < mines_around w i partial → Impossible w board partial
 too_many w board partial i v same here shown more = λ layout fits e.
     let least = known_mines w i 0 partial layout (fits.same_size ∙ sym same) e in
-    let exact = (fits.open i v here shown).1 in
+    let exact = (fits.shown i v here shown).1 in
     omega (least, exact, more)
 
 pub too_few : (w : ℕ) (board partial : List ℕ) (i v : ℕ) → length partial ≡ length board → at board i v → v ≢ 9
     → maybe_around w i partial < v → Impossible w board partial
 too_few w board partial i v same here shown less = λ layout fits e.
     let most = allowed_mines w i 0 partial layout (fits.same_size ∙ sym same) e in
-    let exact = (fits.open i v here shown).1 in
+    let exact = (fits.shown i v here shown).1 in
     omega (most, exact, less)
 
 -- With nothing unknown, a partial layout is the only one that extends it.
@@ -127,7 +127,7 @@ blank_at (x ∷ rest) zero u here known = go (eqb x 9) refl
 pub extends_blank : (w : ℕ) (board layout : List ℕ) → Fits w board layout → Extends (blank board) layout
 extends_blank w board layout fits = λ i u here known.
     let (v, there, shown, clear) = blank_at board i u here known in
-    subst (λ x. at layout i x) (sym clear) (fits.open i v there shown).0
+    subst (λ x. at layout i x) (sym clear) (fits.shown i v there shown).0
 
 pub hidden_known : (w : ℕ) (board layout : List ℕ) (i v : ℕ) → Fits w board layout → at layout i v → v ≤ 1
 hidden_known w board layout i v fits here =
@@ -139,7 +139,7 @@ hidden_known w board layout i v fits here =
             | inl clear ↦ let is = two_values here clear in omega is
             | inr mine ↦ let is = two_values here mine in omega is
           ]
-      | inr shown ↦ let is = two_values here (fits.open i x there shown).0 in omega is
+      | inr shown ↦ let is = two_values here (fits.shown i x there shown).0 in omega is
     ]
 
 -- Opening a clear square with its true number keeps the layout.
@@ -152,11 +152,11 @@ fits_opened w board layout c fits clear = record {
         | inl (is_c, _) ↦ inl (subst (λ k. at layout k 0) (sym is_c) clear)
         | inr (_, old) ↦ fits.hidden i old
       ];
-  open = λ i v here shown.
+  shown = λ i v here shown.
       elim (at_set board c i (mines_around w c layout) here) [
         | inl (is_c, is_v) ↦
             (subst (λ k. at layout k 0) (sym is_c) clear, ap (λ k. mines_around w k layout) is_c ∙ sym is_v)
-        | inr (_, old) ↦ fits.open i v old shown
+        | inr (_, old) ↦ fits.shown i v old shown
       ];
 }
 

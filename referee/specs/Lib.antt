@@ -32,7 +32,7 @@ mines_around w i layout = mines_from w i 0 layout
 pub record Fits (w : ℕ) (board layout : List ℕ) : Type 0 where
   pub same_size : length layout ≡ length board
   pub hidden : (i : ℕ) → at board i 9 → at layout i 0 ⊎ at layout i 1
-  pub open : (i v : ℕ) → at board i v → v ≢ 9 → at layout i 0 × (mines_around w i layout ≡ v)
+  pub shown : (i v : ℕ) → at board i v → v ≢ 9 → at layout i 0 × (mines_around w i layout ≡ v)
 
 -- Square `s` is clear in every layout that fits.
 abbrev pub Safe : ℕ → List ℕ → ℕ → Type 0
