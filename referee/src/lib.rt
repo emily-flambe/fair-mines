@@ -366,7 +366,8 @@ fn ranks(w: usize, board: &[usize], start: usize) -> Vec<usize>
     enqueue(&mut rank, &mut queue, start);
     'heads: for head in 0..board.len() {
         if head >= queue.len() {
-            enqueue(&mut rank, &mut queue, next_start(w, board, &rank));
+            let next = next_start(w, board, &rank);
+            enqueue(&mut rank, &mut queue, next);
         }
         let from = look(&queue, head);
         'numbers: for side in 0..9 {
