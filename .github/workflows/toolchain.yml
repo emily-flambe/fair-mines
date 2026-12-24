@@ -48,3 +48,4 @@ jobs:
             gh release create toolchain -R "$GITHUB_REPOSITORY" --prerelease --title "Rattle compiler" \
               --notes "Bootstrapped from Anthropic's source by the Toolchain workflow."
           gh release upload toolchain rattle rattle.sha256 -R "$GITHUB_REPOSITORY" --clobber
+# Each push that changes this file starts a run on this branch.

@@ -14,3 +14,4 @@ jobs:
     needs: leg-1
     uses: ./.github/workflows/toolchain-leg.yml
     with: { run: rehearsal, leg: 2, minutes: 8 }
+# Each push that changes this file starts a run on this branch.
