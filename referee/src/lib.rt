@@ -14,7 +14,8 @@ pub enum Turn {
     /// The clicked square is a mine in `layout`. `safe` is a square that was safe in every layout,
     /// and without one the clicked square was a mine in every layout.
     Boom { layout: Vec<usize>, safe: Option<usize> },
-    Opened { layout: Vec<usize>, board: Vec<usize>, won: bool },
+    /// `guessed` says that no square was safe in every layout, and otherwise the clicked one was.
+    Opened { layout: Vec<usize>, board: Vec<usize>, guessed: bool, won: bool },
     /// No layout fits the board.
     Broken,
     /// The click isn't on a hidden square.
@@ -38,26 +39,26 @@ pub fn play(w: usize, board: &[usize], hint: &[usize], c: usize) -> Turn
         let Some(clear) = find(w, board, hint, c, 0) else {
             return Turn::Broken;
         };
-        return open(w, board, hint, clear, c);
+        return open(w, board, hint, clear, c, false);
     };
     let Some(clear) = find(w, board, hint, c, 0) else {
         return Turn::Boom { layout: mined, safe: None };
     };
     let Some(safe) = safe_square(w, board, &mined) else {
-        return open(w, board, hint, clear, c);
+        return open(w, board, hint, clear, c, true);
     };
     Turn::Boom { layout: mined, safe: Some(safe) }
 }
 
-fn open(w: usize, board: &[usize], hint: &[usize], layout: Vec<usize>, c: usize) -> Turn
+fn open(w: usize, board: &[usize], hint: &[usize], layout: Vec<usize>, c: usize, guessed: bool) -> Turn
     requires positive { 0 < w }
     requires fits { specs.Fits w board.now layout }
     requires clear { specs.at layout c 0 }
-    ensures opens { specs.Opens w board.now layout c result }
+    ensures opens { specs.Opens w board.now layout c guessed result }
 {
     let next = reveal(w, board, &layout, c);
     let won = is_won(w, &next, hint);
-    Turn::Opened { layout, board: next, won }
+    Turn::Opened { layout, board: next, guessed, won }
 }
 
 /// Opens `c`, and then each square beside an open 0.

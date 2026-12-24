@@ -19,6 +19,10 @@ env:
 
 jobs:
   dev:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [goals, draft]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -46,21 +50,31 @@ jobs:
         id: cache
         with:
           path: ~/bazel-disk
-          key: bazel-${{ github.run_id }}
-          restore-keys: bazel-
+          key: bazel-${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: bazel-${{ matrix.part }}-
       - name: Goals
+        if: matrix.part == 'goals'
         run: |
           set +e
-          time bazel run //referee:referee.dev > ../dev.txt 2>&1
-          echo "exit $?" >> ../dev.txt
-          tail -c 60000 ../dev.txt
+          time bazel run //referee:referee.dev > ../out.txt 2>&1
+          echo "exit $?" >> ../out.txt
+          tail -c 60000 ../out.txt
+      - name: Draft
+        if: matrix.part == 'draft'
+        run: |
+          set +e
+          { time bazel build //server:draft && cp bazel-bin/server/draft ../draft && node test/oracle.mjs ../draft; } > ../out.txt 2>&1
+          echo "exit $?" >> ../out.txt
+          tail -c 60000 ../out.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: dev
-          path: dev.txt
+          name: ${{ matrix.part }}
+          path: |
+            out.txt
+            draft
       - uses: actions/cache/save@v4
         if: always()
         with:
           path: ~/bazel-disk
-          key: bazel-${{ github.run_id }}
+          key: bazel-${{ matrix.part }}-${{ github.run_id }}

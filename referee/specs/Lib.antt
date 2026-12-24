@@ -62,13 +62,13 @@ abbrev pub Kept : List ℕ → List ℕ → Type 0
 Kept board next = (i v : ℕ) → at board i v → v ≢ 9 → at next i v
 
 -- What a turn has to be when square `c` is opened by `layout`.
-abbrev pub Opens : ℕ → List ℕ → List ℕ → ℕ → Turn → Type 0
-Opens w board layout c (Opened shown next won) =
-    (shown ≡ layout) × Fits w next layout × Kept board next × at next c (mines_around w c layout)
+abbrev pub Opens : ℕ → List ℕ → List ℕ → ℕ → Bool → Turn → Type 0
+Opens w board layout c guessed (Opened shown next told won) =
+    (shown ≡ layout) × (told ≡ guessed) × Fits w next layout × Kept board next × at next c (mines_around w c layout)
     × (won ≡ true → Finished w next) × (won ≡ false → Unfinished w next)
-Opens _ _ _ _ (Boom _ _) = ⊥
-Opens _ _ _ _ Broken = ⊥
-Opens _ _ _ _ Refused = ⊥
+Opens _ _ _ _ _ (Boom _ _) = ⊥
+Opens _ _ _ _ _ Broken = ⊥
+Opens _ _ _ _ _ Refused = ⊥
 
 -- The referee's promise, for a click on square `c`.
 abbrev pub Fair : ℕ → List ℕ → ℕ → Turn → Type 0
@@ -78,9 +78,9 @@ Fair w board c (Boom layout (Some safe)) =
 -- or if the square that you clicked was a mine for certain.
 Fair w board c (Boom layout None) = Fits w board layout × at layout c 1 × Doomed w board c
 -- You live if your square was safe for certain, or if you had to guess.
-Fair w board c (Opened layout next won) =
-    Fits w board layout × at layout c 0 × (Safe w board c ⊎ MustGuess w board)
-    × Opens w board layout c (Opened layout next won)
+Fair w board c (Opened layout next guessed won) =
+    Fits w board layout × at layout c 0 × (guessed ≡ false → Safe w board c) × (guessed ≡ true → MustGuess w board)
+    × Opens w board layout c guessed (Opened layout next guessed won)
 Fair w board _ Broken = (layout : List ℕ) → Fits w board layout → ⊥
 Fair w board c Refused = (w ≡ 0) ⊎ (at board c 9 → ⊥)
 
