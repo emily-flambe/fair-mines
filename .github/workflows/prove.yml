@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [goals, draft, proved]
+        part: [goals, draft, planted, proved]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     defaults:
@@ -62,6 +62,13 @@ jobs:
           { time bazel build //server:draft && cp bazel-bin/server/draft ../draft && node test/oracle.mjs ../draft; } > ../out.txt 2>&1
           echo "exit $?" >> ../out.txt
           tail -c 60000 ../out.txt
+      - name: Planted
+        if: matrix.part == 'planted'
+        run: |
+          set +e
+          test/planted.sh > ../out.txt 2>&1
+          echo "exit $?" >> ../out.txt
+          cat ../out.txt; tail -c 5000 planted.log
       - name: Proved
         if: matrix.part == 'proved'
         run: |
