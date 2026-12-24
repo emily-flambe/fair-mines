@@ -1,26 +1,29 @@
+# Proves the referee and the server with the compiler that the Toolchain workflow built.
+# On main, it publishes the proved executable as the release "server".
 name: Prove
 
 on:
   push:
-    paths-ignore: ["**.md", .github/workflows/toolchain.yml]
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
 
 env:
   RATTLE_REVISION: 3237c1496bb7566637d2bacf51c67d8c984d4e56
-  # Until this repository's own bootstrap is done. Nothing that this compiler builds is deployed.
-  COMPILER: https://github.com/sujayakar/rattle/releases/download/toolchain/rattle
-  COMPILER_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+  COMPILER: https://github.com/emily-flambe/fair-mines/releases/download/toolchain/rattle
+  COMPILER_SHA256: "@SHA@"
 
 jobs:
-  dev:
+  prove:
     strategy:
       fail-fast: false
       matrix:
-        part: [goals, draft, planted, proved]
+        part: [proved, planted]
+    name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: game
@@ -35,57 +38,65 @@ jobs:
           ref: ${{ env.RATTLE_REVISION }}
           path: rattle-src
           persist-credentials: false
+
       - name: Get the compiler
         run: |
           mkdir -p ../rattle-src/rattle/build
           curl -fsSL "$COMPILER" -o ../rattle-src/rattle/build/rattle
           echo "$COMPILER_SHA256  ../rattle-src/rattle/build/rattle" | sha256sum --check
           chmod +x ../rattle-src/rattle/build/rattle
-          echo "build --disk_cache=$HOME/bazel-disk" > user.bazelrc
-      - uses: actions/cache/restore@v4
-        id: cache
-        with:
-          path: ~/bazel-disk
-          key: bazel-${{ matrix.part }}-${{ github.run_id }}
-          restore-keys: bazel-${{ matrix.part }}-
-      - name: Goals
-        if: matrix.part == 'goals'
-        run: |
-          set +e
-          time bazel run //referee:referee.dev > ../out.txt 2>&1
-          echo "exit $?" >> ../out.txt
-          tail -c 60000 ../out.txt
-      - name: Draft
-        if: matrix.part == 'draft'
-        run: |
-          set +e
-          { time bazel build //server:draft && cp bazel-bin/server/draft ../draft && node test/oracle.mjs ../draft; } > ../out.txt 2>&1
-          echo "exit $?" >> ../out.txt
-          tail -c 60000 ../out.txt
-      - name: Planted
-        if: matrix.part == 'planted'
-        run: |
-          set +e
-          test/planted.sh > ../out.txt 2>&1
-          echo "exit $?" >> ../out.txt
-          cat ../out.txt; tail -c 5000 planted.log
-      - name: Proved
+
+      - name: Prove and build the server
         if: matrix.part == 'proved'
         run: |
-          set +e
-          { time bazel build //server && cp bazel-bin/server/server ../proved && node test/oracle.mjs ../proved; } > ../out.txt 2>&1
-          echo "exit $?" >> ../out.txt
-          tail -c 60000 ../out.txt
+          bazel build //server
+          install bazel-bin/server/server ../fair-mines
+
+      - name: Compare it with brute force
+        if: matrix.part == 'proved'
+        run: node test/oracle.mjs ../fair-mines
+
+      - name: Plant bugs
+        if: matrix.part == 'planted'
+        run: test/planted.sh
+
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: matrix.part == 'proved'
         with:
-          name: ${{ matrix.part }}
-          path: |
-            out.txt
-            draft
-            proved
-      - uses: actions/cache/save@v4
-        if: always()
+          name: fair-mines
+          path: fair-mines
+
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
         with:
-          path: ~/bazel-disk
-          key: bazel-${{ matrix.part }}-${{ github.run_id }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  publish:
+    needs: prove
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fair-mines
+      - name: Publish the server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum fair-mines | tee fair-mines.sha256
+          gh release view server -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create server -R "$GITHUB_REPOSITORY" --title "Proved server" --notes "Built by the Prove workflow."
+          gh release upload server fair-mines fair-mines.sha256 -R "$GITHUB_REPOSITORY" --clobber
+          gh release edit server -R "$GITHUB_REPOSITORY" --notes "Proved and built from $GITHUB_SHA by the Prove workflow."

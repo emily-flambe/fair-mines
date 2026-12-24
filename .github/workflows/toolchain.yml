@@ -4,8 +4,6 @@ name: Toolchain
 
 on:
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/toolchain.yml]
 
 permissions:
   contents: write

@@ -8,15 +8,3 @@ rattle_binary(
         "@rattle//library/std",
     ],
 )
-
-# For quick tests. Nothing about it is proved.
-rattle_binary(
-    name = "draft",
-    o3 = True,
-    proved = False,
-    whole_program = True,
-    deps = [
-        "//referee",
-        "@rattle//library/std",
-    ],
-)

@@ -10,15 +10,17 @@ The number of mines is unknown. You win when every hidden square is a mine in ev
 
 ## What is proved
 
-The referee is written in [Rattle](https://github.com/anthropics/rattle), whose compiler builds a program only if its proofs hold. The rules above are the contract of `play` in [`referee/src/lib.rt`](../referee/src/lib.rt), stated as `Fair` in [`referee/specs/Lib.antt`](../referee/specs/Lib.antt). `play` also always ends, and never panics.
+The referee is written in [Rattle](https://github.com/anthropics/rattle), whose compiler can refuse to build a program unless its proofs hold. The Bazel rules here build it that way. The rules above are the contract of `play` in [`referee/src/lib.rt`](../referee/src/lib.rt), stated as `Fair` in [`referee/specs/Lib.antt`](../referee/specs/Lib.antt). `play` also always ends, and never panics.
 
 To know what is claimed, read `play`, its `Turn` type, and the first part of `specs/Lib.antt`. The compiler checks the rest, including [`proofs/`](../referee/proofs).
 
 The proof has these limits:
 
 - **It covers the decision.** `server/` parses requests and prints replies. It is proved memory safe, and only `test/oracle.mjs` tests what it says.
+- **It is about the compiler's intermediate code.** `Fair` is proved of `play` in MIR, the form that Rattle's proofs are about. What the compiler proves of the executable itself is memory safety.
+- **It doesn't rule out running out of memory.** A run can still abort if it uses up its stack or heap.
 - **It says nothing of the browser or the Worker.** They are ordinary TypeScript and JavaScript.
-- **It doesn't bound time or memory.** The search ends, but a rare board could take very long. The Worker restarts a container that doesn't answer.
+- **It doesn't bound time.** The search ends, but a rare board could take very long. The Worker restarts a container that doesn't answer.
 - **It trusts what Rattle trusts.** See [Rattle's threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md). Rattle is a research preview.
 
 ## Parts
@@ -32,7 +34,7 @@ The proof has these limits:
 | `public/` | The page |
 | `test/` | `oracle.mjs` compares the server with brute force. `planted.sh` plants bugs and checks that the prover refuses each. |
 
-The referee's search is split so that its heuristics need no proof. `advice`, `ranks`, `crowded` and the hint from the Worker decide only which square to try next.
+The referee's search is split so that its heuristics need no proof. `advice`, `ranks`, `crowded` and the hint from the Worker decide only which square and value to try first. They affect which fitting layout you get, and never whether you live.
 
 ## Building
 

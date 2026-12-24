@@ -77,7 +77,7 @@ Fair w board c (Boom layout (Some safe)) =
     Fits w board layout × at layout c 1 × at board safe 9 × Safe w board safe
 -- or if the square that you clicked was a mine for certain.
 Fair w board c (Boom layout None) = Fits w board layout × at layout c 1 × Doomed w board c
--- You live if your square was safe for certain, or if you had to guess.
+-- You live only if your square was safe for certain, or if you had to guess.
 Fair w board c (Opened layout next guessed won) =
     Fits w board layout × at layout c 0 × (guessed ≡ false → Safe w board c) × (guessed ≡ true → MustGuess w board)
     × Opens w board layout c guessed (Opened layout next guessed won)

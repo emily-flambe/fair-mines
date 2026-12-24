@@ -91,7 +91,7 @@ function live(clicked, turn) {
     board.forEach((value, i) => value === HIDDEN && mark(i, "mine", MINE, "mine"));
     say("safe", "Field cleared", "Every square left is a mine in every arrangement that fits. There is nowhere left to step.");
   } else if (isFirst) {
-    say("ready", "The field is open", "From here, find a square that has to be clear. If there isn’t one, any guess will do.");
+    say("ready", "The field is open", "From here, find a square that has to be clear. If there isn’t one, guess any square that could be clear.");
   } else if (turn.guessed) {
     say("must", "You had to guess", `Every hidden square could have been a mine, so ${nameOf(clicked)} is clear.`);
   } else {

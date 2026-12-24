@@ -6,6 +6,12 @@ original=$(mktemp)
 cp "$source_file" "$original"
 trap 'cp "$original" "$source_file"' EXIT
 
+if ! bazel run //referee:referee.dev > planted.log 2>&1; then
+  tail -40 planted.log
+  echo "the referee has open goals before any bug is planted"
+  exit 1
+fi
+
 refuses() { # NAME, OLD TEXT, NEW TEXT
   cp "$original" "$source_file"
   OLD=$2 NEW=$3 python3 - "$source_file" <<'PY'
