@@ -218,6 +218,14 @@ found_below partial one other next layout c v first second unknown is e =
     extends_before partial layout c v (subst (λ s. at s c 2) first unknown)
       (subst (λ s. Extends s layout) (is ∙ ap (λ s. placed s c v) second) e)
 
+-- Each step settles a square, so the search ends.
+pub shrinks : (partial one other next : List ℕ) (c v : ℕ) → one ≡ partial → other ≡ partial → at one c 2 → v ≤ 1
+    → next ≡ placed other c v → unknowns next < unknowns partial
+shrinks partial one other next c v first second unknown bit is =
+    let fewer = fewer_unknown partial c v (subst (λ s. at s c 2) first unknown) bit in
+    let same : unknowns next ≡ unknowns (placed partial c v) = ap unknowns (is ∙ ap (λ s. placed s c v) second) in
+    omega (fewer, same)
+
 -- If neither value of a hidden square works, then none does.
 pub neither : (w : ℕ) (board partial slice slice1 slice2 next1 next2 : List ℕ) (c v : ℕ)
     → length partial ≡ length board → slice ≡ partial → slice1 ≡ partial → slice2 ≡ partial → at slice c 2 → v ≤ 1

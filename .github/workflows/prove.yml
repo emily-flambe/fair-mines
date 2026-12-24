@@ -18,9 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [goals, draft]
+        part: [goals, draft, proved]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     defaults:
       run:
         working-directory: game
@@ -62,6 +62,13 @@ jobs:
           { time bazel build //server:draft && cp bazel-bin/server/draft ../draft && node test/oracle.mjs ../draft; } > ../out.txt 2>&1
           echo "exit $?" >> ../out.txt
           tail -c 60000 ../out.txt
+      - name: Proved
+        if: matrix.part == 'proved'
+        run: |
+          set +e
+          { time bazel build //server && cp bazel-bin/server/server ../proved && node test/oracle.mjs ../proved; } > ../out.txt 2>&1
+          echo "exit $?" >> ../out.txt
+          tail -c 60000 ../out.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -69,6 +76,7 @@ jobs:
           path: |
             out.txt
             draft
+            proved
       - uses: actions/cache/save@v4
         if: always()
         with:

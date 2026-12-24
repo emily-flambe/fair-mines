@@ -13,10 +13,11 @@ from Rattle.referee.crate.needs use
     reveal-rounds-init-goal, reveal-squares-preserved-goal, reveal-with-next-requires-goal,
     safe_square-returns-clause-none-goal, search-returns-clause-none-goal, search-returns-clause-some-goal,
     search-returns-else-pick-clause-none-goal, search-returns-in-Some-clause-some-goal,
-    search-returns-then-is_stuck-clause-none-goal, search-with-one-requires-goal, search-with-other-requires-goal
+    search-returns-then-is_stuck-clause-none-goal, search-search-2-smaller-goal, search-search-smaller-goal,
+    search-with-one-requires-goal, search-with-other-requires-goal
 from Rattle.referee.crate.proofs.Facts use
-    Revealed, blank_range, close_is, extends_start, fewer_unknown, found_below, found_there, in_range, length_blank,
-    length_placed, near_is, neither, only_itself, revealed_first, revealed_next, too_few, too_many
+    Revealed, blank_range, close_is, extends_start, found_below, found_there, in_range, length_blank, length_placed,
+    near_is, neither, only_itself, revealed_first, revealed_next, shrinks, too_few, too_many
 from Rattle.referee.specs use Extends, Fits, Impossible, at, placed
 from RattleGenerated.Prelude use List, Some, inl, inr, length, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from std.List use append-nil, append_assoc
@@ -131,6 +132,19 @@ search-with-other-requires known =
     in_range known.args.partial known.deref.result.now known.deref-4.result.now known.in-Some.field-0 2
       known.deref.ensures.value known.deref-4.ensures.value
       (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is)
+
+pub search-search-smaller {𝓁} : search-search-smaller-goal {𝓁}
+search-search-smaller known = λ _.
+    shrinks known.args.partial known.deref.result.now known.deref-2.result.now known.with-one.result
+      known.in-Some.field-0 known.wanted-first.result known.deref.ensures.value known.deref-2.ensures.value
+      (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is) known.wanted-first.ensures.value
+      known.with-one.ensures.value
+
+pub search-search-2-smaller {𝓁} : search-search-2-smaller-goal {𝓁}
+search-search-2-smaller known = λ _.
+    shrinks known.args.partial known.deref.result.now known.deref-4.result.now known.with-other.result
+      known.in-Some.field-0 (1 - known.wanted-first.result) known.deref.ensures.value known.deref-4.ensures.value
+      (known.pick-c.ensures.some known.in-Some.field-0 known.in-Some.is) omega known.with-other.ensures.value
 
 pub search-returns-in-Some-clause-some {𝓁} : search-returns-in-Some-clause-some-goal {𝓁}
 search-returns-in-Some-clause-some known = λ m is.
