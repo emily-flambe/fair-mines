@@ -21,7 +21,7 @@
       <path d="M60 45v48M36 69h48M43 52l34 34M77 52 43 86" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
     </svg>
     <h1>Fair <br>Mines</h1>
-    <p class="lede">No mine is placed until you click. Then the referee picks mines that fit the numbers you can see, and it plays against you.</p>
+    <p class="lede">The mines aren’t placed until you click. If your square could be a mine, it is one, unless you had no safe square to pick instead.</p>
     <ul class="rules">
       <li class="stop"><b>Guess when you didn’t have to</b> and you hit a mine.</li>
       <li class="must"><b>Guess when you had to</b> and you live, unless that square had to be a mine.</li>
@@ -47,7 +47,7 @@
 <section class="proof">
   <h2>It can’t cheat, and that part is proved</h2>
   <div class="prose">
-    <p>A game that moves the mines after you click could easily lie to you. The referee is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, a Rust-like language whose compiler can refuse to build a program until its promises are proved. The referee is built that way. This is its promise, as the compiler reads it:</p>
+    <p>A game that moves the mines after you click could easily lie to you. The part that decides each click is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, a Rust-like language whose compiler can refuse to build a program until its promises are proved. This one is built that way. Here is its promise, as the compiler reads it:</p>
   </div>
   <ol class="clauses">
     <li>
@@ -73,7 +73,7 @@
   <div class="prose">
     <p>“Every possible arrangement” means all of them. A 9 by 9 field has up to 2<sup>81</sup>, far too many to test one by one.</p>
     <h3>What the proof leaves out</h3>
-    <p>It covers the referee’s decision, in the form that the compiler works on just before it writes machine code. The code that reads your request and writes the reply is proved memory safe, but not proved to say the right thing. This page, the Cloudflare Worker that passes on your clicks, and the network are ordinary software. Rattle itself is a research preview, and its authors list <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md">what you still have to trust</a>.</p>
+    <p>It covers the decision about each click, in the form that the compiler works on just before it writes machine code. The code that reads your request and writes the reply is proved memory safe, but not proved to say the right thing. This page, the Cloudflare Worker that passes on your clicks, and the network are ordinary software. Rattle itself is a research preview, and its authors list <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md">what you still have to trust</a>.</p>
     <p><a href="https://github.com/emily-flambe/fair-mines">Read the source, the rules and the proof</a></p>
   </div>
 </section>

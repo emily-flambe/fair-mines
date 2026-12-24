@@ -107,7 +107,7 @@ async function open(i) {
   const asked = game;
   squares[i].classList.add("asked");
   const slow = setTimeout(() => {
-    if (asked === game) say("ready", "Waking the referee", "It sleeps when nobody is playing. This takes a few seconds.");
+    if (asked === game) say("ready", "Waking the game up", "It sleeps when nobody is playing. This takes a few seconds.");
   }, 1500);
   try {
     const reply = await fetch(`/api/play?r=${REFEREE}&board=${board.join("")}&mark=${mark}&c=${i}`);
@@ -116,7 +116,7 @@ async function open(i) {
     if (!reply.ok) throw new Error(turn.error);
     if (turn.turn === "boom") lose(i, Array.from(turn.layout, Number), turn.safe);
     else if (turn.turn === "opened") live(i, turn);
-    else throw new Error(`The referee answered “${turn.turn}”.`);
+    else throw new Error(`The game answered “${turn.turn}”.`);
   } catch (error) {
     if (asked !== game) return;
     draw();
