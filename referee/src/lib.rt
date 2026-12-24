@@ -1,0 +1,379 @@
+//! The referee of Fair Mines. No mine is placed until a square is clicked, and then the referee picks a layout.
+//!
+//! A board is a list of squares, `w` to a row. A square is 0 to 8 if it is open, and 9 if it is hidden.
+//! A layout has a 1 for each mine and a 0 for each other square. `specs/Lib.antt` has the rules.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub const HIDDEN: usize = 9;
+const UNKNOWN: usize = 2;
+
+#[derive(Drop)]
+pub enum Turn {
+    /// The clicked square is a mine in `layout`. `safe` is a square that was safe in every layout,
+    /// and without one the clicked square was a mine in every layout.
+    Boom { layout: Vec<usize>, safe: Option<usize> },
+    Opened { layout: Vec<usize>, board: Vec<usize>, won: bool },
+    /// No layout fits the board.
+    Broken,
+    /// The click isn't on a hidden square.
+    Refused,
+}
+
+/// Judges a click on square `c`. The layouts that it finds resemble `hint`.
+pub fn play(w: usize, board: &[usize], hint: &[usize], c: usize) -> Turn
+    ensures fair { specs.Fair w board.now c result }
+{
+    if w == 0 {
+        return Turn::Refused;
+    }
+    if c >= board.len() {
+        return Turn::Refused;
+    }
+    if board[c] != HIDDEN {
+        return Turn::Refused;
+    }
+    let Some(mined) = find(w, board, hint, c, 1) else {
+        let Some(clear) = find(w, board, hint, c, 0) else {
+            return Turn::Broken;
+        };
+        return open(w, board, hint, clear, c);
+    };
+    let Some(clear) = find(w, board, hint, c, 0) else {
+        return Turn::Boom { layout: mined, safe: None };
+    };
+    let Some(safe) = safe_square(w, board, &mined) else {
+        return open(w, board, hint, clear, c);
+    };
+    Turn::Boom { layout: mined, safe: Some(safe) }
+}
+
+fn open(w: usize, board: &[usize], hint: &[usize], layout: Vec<usize>, c: usize) -> Turn
+    requires positive { 0 < w }
+    requires fits { specs.Fits w board.now layout }
+    requires clear { specs.at layout c 0 }
+    ensures opens { specs.Opens w board.now layout c result }
+{
+    let next = reveal(w, board, &layout, c);
+    let won = is_won(w, &next, hint);
+    Turn::Opened { layout, board: next, won }
+}
+
+/// Opens `c`, and then each square beside an open 0.
+fn reveal(w: usize, board: &[usize], layout: &[usize], c: usize) -> Vec<usize>
+    requires positive { 0 < w }
+    requires fits { specs.Fits w board.now layout.now }
+    requires clear { specs.at layout.now c 0 }
+    ensures fits { specs.Fits w result layout.now }
+    ensures kept { specs.Kept board.now result }
+    ensures shown { specs.at result c (specs.mines_around w c layout.now) }
+{
+    let mut next = with(board, c, mines_around(w, c, layout));
+    let mut rounds = 0;
+    'rounds: while rounds < board.len() {
+        let mut changed = false;
+        'squares: for i in 0..board.len() {
+            if next[i] == HIDDEN {
+                if layout[i] == 0 {
+                    if beside_zero(w, &next, i) {
+                        next[i] = mines_around(w, i, layout);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            return next;
+        }
+        rounds += 1;
+    }
+    next
+}
+
+fn beside_zero(w: usize, board: &[usize], i: usize) -> bool
+    requires positive { 0 < w }
+{
+    for j in 0..board.len() {
+        if board[j] == 0 {
+            if near(w, i, j) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether every hidden square is a mine in every layout.
+fn is_won(w: usize, board: &[usize], hint: &[usize]) -> bool
+    requires positive { 0 < w }
+    ensures yes { result ≡ true → specs.Finished w board.now }
+    ensures no { result ≡ false → specs.Unfinished w board.now }
+{
+    for i in 0..board.len() {
+        if board[i] == HIDDEN {
+            if let Some(_layout) = find(w, board, hint, i, 0) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Finds a hidden square that is safe in every layout.
+fn safe_square(w: usize, board: &[usize], hint: &[usize]) -> Option<usize>
+    requires positive { 0 < w }
+    ensures some { (s : ℕ) → result ≡ Some s → specs.at board.now s 9 × specs.Safe w board.now s }
+    ensures none { result ≡ None → specs.MustGuess w board.now }
+{
+    for i in 0..board.len() {
+        if board[i] == HIDDEN {
+            let Some(_layout) = find(w, board, hint, i, 1) else {
+                return Some(i);
+            };
+        }
+    }
+    None
+}
+
+/// Finds a layout that fits the board and has `v` at `c`, if there is one.
+fn find(w: usize, board: &[usize], hint: &[usize], c: usize, v: usize) -> Option<Vec<usize>>
+    requires positive { 0 < w }
+    requires hidden { specs.at board.now c 9 }
+    requires bit { v ≤ 1 }
+    ensures some { (m : List ℕ) → result ≡ Some m → specs.Fits w board.now m × specs.at m c v }
+    ensures none { result ≡ None → (m : List ℕ) → specs.Fits w board.now m → specs.at m c v → ⊥ }
+{
+    let start = blank(board);
+    search(w, board, hint, with(&start, c, v))
+}
+
+/// The squares that the board settles are 0, and the others are unknown.
+fn blank(board: &[usize]) -> Vec<usize>
+    ensures { result ≡ specs.blank board.now }
+{
+    let mut squares = Vec::new();
+    for &x in board {
+        squares.push(if x == HIDDEN { UNKNOWN } else { 0 });
+    }
+    squares
+}
+
+fn with(squares: &[usize], c: usize, v: usize) -> Vec<usize>
+    requires { c < length squares.now }
+    ensures { result ≡ specs.placed squares.now c v }
+{
+    let mut changed = squares.to_vec();
+    changed[c] = v;
+    changed
+}
+
+/// Finds a layout that fits the board and agrees with `partial` wherever that is known.
+fn search(w: usize, board: &[usize], hint: &[usize], partial: Vec<usize>) -> Option<Vec<usize>>
+    requires positive { 0 < w }
+    requires sizes { length partial ≡ length board.now }
+    ensures some { (m : List ℕ) → result ≡ Some m → specs.Fits w board.now m × specs.Extends partial m }
+    ensures none { result ≡ None → specs.Impossible w board.now partial }
+{
+    let Some(c) = pick(w, board, &partial) else {
+        if accepts(w, board, &partial) {
+            return Some(partial);
+        }
+        return None;
+    };
+    let first = wanted(hint, c);
+    let one = with(&partial, c, first);
+    if !is_stuck(w, board, &one, c) {
+        if let Some(found) = search(w, board, hint, one) {
+            return Some(found);
+        }
+    }
+    let other = with(&partial, c, 1 - first);
+    if is_stuck(w, board, &other, c) {
+        return None;
+    }
+    search(w, board, hint, other)
+}
+
+fn wanted(hint: &[usize], c: usize) -> usize
+    ensures { result ≤ 1 }
+{
+    if c < hint.len() {
+        if hint[c] == 1 {
+            return 1;
+        }
+    }
+    0
+}
+
+/// Whether some number beside `c` can no longer come true.
+fn is_stuck(w: usize, board: &[usize], partial: &[usize], c: usize) -> bool
+    requires positive { 0 < w }
+    requires sizes { length partial.now ≡ length board.now }
+    ensures { result ≡ true → specs.Impossible w board.now partial.now }
+{
+    for i in 0..board.len() {
+        if board[i] != HIDDEN {
+            if near(w, c, i) {
+                if mines_around(w, i, partial) > board[i] {
+                    return true;
+                }
+                if maybe_around(w, i, partial) < board[i] {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn accepts(w: usize, board: &[usize], layout: &[usize]) -> bool
+    requires positive { 0 < w }
+    requires sizes { length layout.now ≡ length board.now }
+    ensures yes { result ≡ true → specs.Fits w board.now layout.now }
+    ensures no { result ≡ false → specs.Fits w board.now layout.now → ⊥ }
+{
+    for i in 0..board.len() {
+        if board[i] == HIDDEN {
+            if layout[i] > 1 {
+                return false;
+            }
+        } else {
+            if layout[i] != 0 {
+                return false;
+            }
+            if mines_around(w, i, layout) != board[i] {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Picks an unknown square, if there is one. Which one matters only for speed.
+fn pick(w: usize, board: &[usize], partial: &[usize]) -> Option<usize>
+    requires positive { 0 < w }
+    ensures some { (c : ℕ) → result ≡ Some c → specs.at partial.now c 2 }
+    ensures none { result ≡ None → (k : ℕ) → specs.at partial.now k 2 → ⊥ }
+{
+    let tip = advice(w, board, partial);
+    if tip < partial.len() {
+        if partial[tip] == UNKNOWN {
+            return Some(tip);
+        }
+    }
+    for i in 0..partial.len() {
+        if partial[i] == UNKNOWN {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// An unknown square beside the number that leaves the fewest choices. No proof relies on this.
+fn advice(w: usize, board: &[usize], partial: &[usize]) -> usize
+    requires positive { 0 < w }
+{
+    let mut best = partial.len();
+    let mut fewest = 100;
+    for i in 0..board.len() {
+        if board[i] != HIDDEN {
+            let mut mines: usize = 0;
+            let mut unknown: usize = 0;
+            let mut last = partial.len();
+            'sides: for side in 0..9 {
+                let j = beside(w, i, side);
+                if j < partial.len() {
+                    if partial[j] == 1 {
+                        mines = mines.wrapping_add(1);
+                    }
+                    if partial[j] == UNKNOWN {
+                        unknown = unknown.wrapping_add(1);
+                        last = j;
+                    }
+                }
+            }
+            if unknown > 0 {
+                let is_forced = mines == board[i] || mines.wrapping_add(unknown) == board[i];
+                let choices = if is_forced { 0 } else { unknown };
+                if choices < fewest {
+                    fewest = choices;
+                    best = last;
+                }
+            }
+        }
+    }
+    best
+}
+
+/// One of the nine squares around `i`, or a number past the end of any board.
+fn beside(w: usize, i: usize, side: usize) -> usize
+    requires positive { 0 < w }
+{
+    let column = (i % w).wrapping_add(side % 3);
+    if column == 0 {
+        return usize::MAX;
+    }
+    if column > w {
+        return usize::MAX;
+    }
+    let row = (i / w).wrapping_add(side / 3);
+    if row == 0 {
+        return usize::MAX;
+    }
+    (row - 1).wrapping_mul(w).wrapping_add(column - 1)
+}
+
+fn mines_around(w: usize, i: usize, layout: &[usize]) -> usize
+    requires positive { 0 < w }
+    ensures { result ≡ specs.mines_around w i layout.now }
+{
+    let mut j = 0;
+    let mut count = 0;
+    for &x in layout {
+        if x == 1 {
+            if near(w, i, j) {
+                count += 1;
+            }
+        }
+        j += 1;
+    }
+    count
+}
+
+fn maybe_around(w: usize, i: usize, partial: &[usize]) -> usize
+    requires positive { 0 < w }
+    ensures { result ≡ specs.maybe_around w i partial.now }
+{
+    let mut j = 0;
+    let mut count = 0;
+    for &x in partial {
+        if x != 0 {
+            if near(w, i, j) {
+                count += 1;
+            }
+        }
+        j += 1;
+    }
+    count
+}
+
+/// Whether two squares touch.
+fn near(w: usize, i: usize, j: usize) -> bool
+    requires positive { 0 < w }
+    ensures { result ≡ specs.near w i j }
+{
+    if i == j {
+        return false;
+    }
+    if !close(i / w, j / w) {
+        return false;
+    }
+    close(i % w, j % w)
+}
+
+fn close(a: usize, b: usize) -> bool
+    ensures { result ≡ specs.close a b }
+{
+    if a < b { b - a <= 1 } else { a - b <= 1 }
+}

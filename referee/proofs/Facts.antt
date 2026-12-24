@@ -1,0 +1,179 @@
+-- Lemmas about boards and layouts. None cites a goal.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, length, not, refl, true, ℕ, ◌%◌, ◌&&◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_set, at_set_other, at_set_same, has_some, same_elements, same_or_not
+from Rattle.referee.specs use
+    CouldBe, Doomed, Extends, Fits, Impossible, Kept, Safe, at, blank, close, maybe_around, maybe_from, mines_around,
+    mines_from, near, placed, unknowns
+from native.List use get_elem?, get_elem?-eq-none, length-set, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub near_is : (w i j : ℕ)
+    → near w i j ≡ (not (eqb i j) && (close (i / w) (j / w) && close (i % w) (j % w)))
+unfolding near
+near_is w i j = refl
+
+pub close_is : (a b : ℕ) → close a b ≡ (leb (a - b) 1 && leb (b - a) 1)
+unfolding close
+close_is a b = refl
+
+pub some_same : {a b : ℕ} → Some a ≡ Some b → a ≡ b
+some_same e = cc
+
+pub two_values : {squares : List ℕ} {i a b : ℕ} → at squares i a → at squares i b → a ≡ b
+two_values one other = some_same (sym one ∙ other)
+
+pub extends_rest : {x y : ℕ} {xs ys : List ℕ} → Extends (x ∷ xs) (y ∷ ys) → Extends xs ys
+extends_rest e = λ i v here known. e (suc i) v here known
+
+-- The mines that a partial layout knows are mines of each layout that extends it.
+pub known_mines : (w i j : ℕ) (partial layout : List ℕ) → length layout ≡ length partial → Extends partial layout
+    → mines_from w i j partial ≤ mines_from w i j layout
+known_mines w i j [] _ _ _ = omega
+known_mines w i j (x ∷ xs) [] same _ = absurd omega
+known_mines w i j (x ∷ xs) (y ∷ ys) same e =
+    let rest = known_mines w i (suc j) xs ys omega (extends_rest e) in
+    let here : x ≡ 1 → y ≡ 1 = λ is. some_same (e 0 1 (ap Some is) (λ bad. absurd omega)) in
+    grind (rest, here)
+
+-- And its mines are among those that the partial layout allows.
+pub allowed_mines : (w i j : ℕ) (partial layout : List ℕ) → length layout ≡ length partial → Extends partial layout
+    → mines_from w i j layout ≤ maybe_from w i j partial
+allowed_mines w i j [] [] _ _ = omega
+allowed_mines w i j [] (y ∷ ys) same _ = absurd omega
+allowed_mines w i j (x ∷ xs) [] same _ = absurd omega
+allowed_mines w i j (x ∷ xs) (y ∷ ys) same e =
+    let rest = allowed_mines w i (suc j) xs ys omega (extends_rest e) in
+    let here : x ≡ 0 → y ≡ 0 = λ is. some_same (e 0 0 (ap Some is) (λ bad. absurd omega)) in
+    grind (rest, here)
+
+pub too_many : (w : ℕ) (board partial : List ℕ) (i v : ℕ) → length partial ≡ length board → at board i v → v ≢ 9
+    → v < mines_around w i partial → Impossible w board partial
+too_many w board partial i v same here shown more = λ layout fits e.
+    let least = known_mines w i 0 partial layout (fits.same_size ∙ sym same) e in
+    let exact = (fits.open i v here shown).1 in
+    omega (least, exact, more)
+
+pub too_few : (w : ℕ) (board partial : List ℕ) (i v : ℕ) → length partial ≡ length board → at board i v → v ≢ 9
+    → maybe_around w i partial < v → Impossible w board partial
+too_few w board partial i v same here shown less = λ layout fits e.
+    let most = allowed_mines w i 0 partial layout (fits.same_size ∙ sym same) e in
+    let exact = (fits.open i v here shown).1 in
+    omega (most, exact, less)
+
+-- With nothing unknown, a partial layout is the only one that extends it.
+pub only_itself : (partial layout : List ℕ) → length layout ≡ length partial → Extends partial layout
+    → ((k : ℕ) → at partial k 2 → ⊥) → layout ≡ partial
+only_itself partial layout same e known = same_elements layout partial each
+  where
+    each : (i : ℕ) → get_elem? layout i ≡ get_elem? partial i
+    each i =
+        let cases : (i < length partial) ⊎ (length partial ≤ i) = omega in
+        elim cases [
+          | inl lt ↦
+              let (x, here) = has_some partial i lt in
+              e i x here (λ two. known i (subst (λ v. at partial i v) two here)) ∙ sym here
+          | inr ge ↦ get_elem?-eq-none layout (subst (λ n. n ≤ i) (sym same) ge) ∙ sym (get_elem?-eq-none partial ge)
+        ]
+
+pub extends_placed : (partial layout : List ℕ) (c v : ℕ) → Extends partial layout → at layout c v
+    → Extends (placed partial c v) layout
+extends_placed partial layout c v e there = λ i u here known.
+    elim (at_set partial c i v here) [
+      | inl (is_c, is_v) ↦ subst (λ k. at layout k u) (sym is_c) (subst (λ x. at layout c x) (sym is_v) there)
+      | inr (_, old) ↦ e i u old known
+    ]
+
+pub extends_before : (partial layout : List ℕ) (c v : ℕ) → at partial c 2 → Extends (placed partial c v) layout
+    → Extends partial layout
+extends_before partial layout c v unknown e = λ i u here known.
+    elim (same_or_not i c) [
+      | inl is_c ↦ absurd (known (two_values here (subst (λ k. at partial k 2) (sym is_c) unknown)))
+      | inr not_c ↦ e i u (at_set_other partial c i v not_c ∙ here) known
+    ]
+
+pub placed_there : (partial layout : List ℕ) (c v : ℕ) → c < length partial → v ≢ 2
+    → Extends (placed partial c v) layout → at layout c v
+placed_there partial layout c v bound known e = e c v (at_set_same partial c v bound) known
+
+pub fewer_unknown : (partial : List ℕ) (c v : ℕ) → at partial c 2 → v ≤ 1
+    → suc (unknowns (placed partial c v)) ≡ unknowns partial
+fewer_unknown [] c v here bit = absurd cc
+fewer_unknown (x ∷ xs) zero v here bit = let is : x ≡ 2 = some_same here in grind (is, bit)
+fewer_unknown (x ∷ xs) (suc c) v here bit = let rest = fewer_unknown xs c v here bit in omega rest
+
+pub length_placed : (squares : List ℕ) (c v : ℕ) → length (placed squares c v) ≡ length squares
+length_placed squares c v = length-set squares c v
+
+pub length_blank : (board : List ℕ) → length (blank board) ≡ length board
+length_blank [] = refl
+length_blank (x ∷ rest) = ap suc (length_blank rest)
+
+-- What `blank` knows is that open squares are clear.
+pub blank_at : (board : List ℕ) (i u : ℕ) → at (blank board) i u → u ≢ 2
+    → (v : ℕ) × at board i v × (v ≢ 9) × (u ≡ 0)
+blank_at [] i u here known = absurd cc
+blank_at (x ∷ rest) (suc i) u here known = blank_at rest i u here known
+blank_at (x ∷ rest) zero u here known = go (eqb x 9) refl
+  where
+    go : (b : Bool) → eqb x 9 ≡ b → (v : ℕ) × at (x ∷ rest) 0 v × (v ≢ 9) × (u ≡ 0)
+    go true is = absurd (known (grind (here, is)))
+    go false is = (x, refl, (λ nine. absurd (grind (nine, is))), grind (here, is))
+
+pub extends_blank : (w : ℕ) (board layout : List ℕ) → Fits w board layout → Extends (blank board) layout
+extends_blank w board layout fits = λ i u here known.
+    let (v, there, shown, clear) = blank_at board i u here known in
+    subst (λ x. at layout i x) (sym clear) (fits.open i v there shown).0
+
+pub hidden_known : (w : ℕ) (board layout : List ℕ) (i v : ℕ) → Fits w board layout → at layout i v → v ≤ 1
+hidden_known w board layout i v fits here =
+    let (x, there) = has_some board i (subst (λ n. i < n) fits.same_size (at_bound layout i here)) in
+    let cases : (x ≡ 9) ⊎ (x ≢ 9) = grind in
+    elim cases [
+      | inl nine ↦
+          elim (fits.hidden i (subst (λ k. at board i k) nine there)) [
+            | inl clear ↦ let is = two_values here clear in omega is
+            | inr mine ↦ let is = two_values here mine in omega is
+          ]
+      | inr shown ↦ let is = two_values here (fits.open i x there shown).0 in omega is
+    ]
+
+-- Opening a clear square with its true number keeps the layout.
+pub fits_opened : (w : ℕ) (board layout : List ℕ) (c : ℕ) → Fits w board layout → at layout c 0
+    → Fits w (placed board c (mines_around w c layout)) layout
+fits_opened w board layout c fits clear = record {
+  same_size = fits.same_size ∙ sym (length_placed board c (mines_around w c layout));
+  hidden = λ i here.
+      elim (at_set board c i (mines_around w c layout) here) [
+        | inl (is_c, _) ↦ inl (subst (λ k. at layout k 0) (sym is_c) clear)
+        | inr (_, old) ↦ fits.hidden i old
+      ];
+  open = λ i v here shown.
+      elim (at_set board c i (mines_around w c layout) here) [
+        | inl (is_c, is_v) ↦
+            (subst (λ k. at layout k 0) (sym is_c) clear, ap (λ k. mines_around w k layout) is_c ∙ sym is_v)
+        | inr (_, old) ↦ fits.open i v old shown
+      ];
+}
+
+pub kept_opened : (first board : List ℕ) (c n : ℕ) → at board c 9 → Kept first board → Kept first (placed board c n)
+kept_opened first board c n hidden kept = λ i v here shown.
+    let now = kept i v here shown in
+    elim (same_or_not i c) [
+      | inl is_c ↦ absurd (shown (two_values now (subst (λ k. at board k 9) (sym is_c) hidden)))
+      | inr not_c ↦ at_set_other board c i n not_c ∙ now
+    ]
+
+pub safe_unless_mine : (w : ℕ) (board : List ℕ) (s : ℕ) → at board s 9
+    → ((layout : List ℕ) → Fits w board layout → at layout s 1 → ⊥) → Safe w board s
+safe_unless_mine w board s hidden never = λ layout fits.
+    elim (fits.hidden s hidden) [ inl clear ↦ clear | inr mine ↦ absurd (never layout fits mine) ]
+
+pub doomed_unless_clear : (w : ℕ) (board : List ℕ) (s : ℕ) → at board s 9
+    → ((layout : List ℕ) → Fits w board layout → at layout s 0 → ⊥) → Doomed w board s
+doomed_unless_clear w board s hidden never = λ layout fits.
+    elim (fits.hidden s hidden) [ inl clear ↦ absurd (never layout fits clear) | inr mine ↦ mine ]

@@ -1,0 +1,66 @@
+name: Prove
+
+on:
+  push:
+    paths-ignore: ["**.md", .github/workflows/toolchain.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prove-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RATTLE_REVISION: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  # Until this repository's own bootstrap is done. Nothing that this compiler builds is deployed.
+  COMPILER: https://github.com/sujayakar/rattle/releases/download/toolchain/rattle
+  COMPILER_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+
+jobs:
+  dev:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: game
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: anthropics/rattle
+          ref: ${{ env.RATTLE_REVISION }}
+          path: rattle-src
+          persist-credentials: false
+      - name: Get the compiler
+        run: |
+          mkdir -p ../rattle-src/rattle/build
+          curl -fsSL "$COMPILER" -o ../rattle-src/rattle/build/rattle
+          echo "$COMPILER_SHA256  ../rattle-src/rattle/build/rattle" | sha256sum --check
+          chmod +x ../rattle-src/rattle/build/rattle
+          echo "build --disk_cache=$HOME/bazel-disk" > user.bazelrc
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: ~/bazel-disk
+          key: bazel-${{ github.run_id }}
+          restore-keys: bazel-
+      - name: Goals
+        run: |
+          set +e
+          time bazel run //referee:referee.dev > ../dev.txt 2>&1
+          echo "exit $?" >> ../dev.txt
+          tail -c 60000 ../dev.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dev
+          path: dev.txt
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/bazel-disk
+          key: bazel-${{ github.run_id }}

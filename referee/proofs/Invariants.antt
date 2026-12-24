@@ -1,0 +1,68 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    List, Some, false, length, true, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.referee.crate.given use
+    accepts-given, blank-given, is_won-given, maybe_around-given, mines_around-given, pick-given, reveal-given,
+    safe_square-given, search-given
+from Rattle.referee.specs use
+    CouldBe, Doomed, Fits, Kept, at, blank as blank_of, maybe_from, mines_around as mines_at, mines_from, unknowns
+from native.List use get_elem?
+from std.List use ◌++◌
+
+abbrev pub reveal {𝓁} : reveal-given {𝓁, _}
+reveal = record {
+  rounds = λ now.
+      Fits now.w now.next now.layout.now × Kept now.board.now now.next
+      × at now.next now.c (mines_at now.w now.c now.layout.now);
+  rounds-measure = λ now. length now.board - now.rounds;
+  squares = λ now.
+      Fits now.w now.next now.layout.now × Kept now.board.now now.next
+      × at now.next now.c (mines_at now.w now.c now.layout.now);
+}
+
+abbrev pub is_won {𝓁} : is_won-given {𝓁, _}
+is_won = record {
+  loop-i = λ now. (s : ℕ) → s < now.i → at now.board.now s 9 → Doomed now.w now.board.now s;
+}
+
+abbrev pub safe_square {𝓁} : safe_square-given {𝓁, _}
+safe_square = record {
+  loop-i = λ now. (s : ℕ) → s < now.i → at now.board.now s 9 → CouldBe now.w now.board.now s 1;
+}
+
+abbrev pub blank {𝓁} : blank-given {𝓁, _}
+blank = record {
+  loop-x = λ now. now.squares ++ blank_of now.x-iterator ≡ blank_of now.board.now;
+}
+
+abbrev pub accepts {𝓁} : accepts-given {𝓁, _}
+accepts = record {
+  loop-i = λ now.
+      ((k : ℕ) → k < now.i → at now.board.now k 9 → at now.layout.now k 0 ⊎ at now.layout.now k 1)
+      × ((k v : ℕ) → k < now.i → at now.board.now k v → v ≢ 9
+         → at now.layout.now k 0 × (mines_at now.w k now.layout.now ≡ v));
+}
+
+abbrev pub pick {𝓁} : pick-given {𝓁, _}
+pick = record {
+  loop-i = λ now. (k : ℕ) → k < now.i → at now.partial.now k 2 → false ≡ true;
+}
+
+abbrev pub mines_around {𝓁} : mines_around-given {𝓁, _}
+mines_around = record {
+  loop-x = λ now.
+      (now.count + mines_from now.w now.i now.j now.x-iterator ≡ mines_from now.w now.i 0 now.layout.now)
+      × (now.j + length now.x-iterator ≡ length now.layout.now) × (now.count ≤ now.j);
+}
+
+abbrev pub maybe_around {𝓁} : maybe_around-given {𝓁, _}
+maybe_around = record {
+  loop-x = λ now.
+      (now.count + maybe_from now.w now.i now.j now.x-iterator ≡ maybe_from now.w now.i 0 now.partial.now)
+      × (now.j + length now.x-iterator ≡ length now.partial.now) × (now.count ≤ now.j);
+}
+
+abbrev pub search-size {𝓁} : ℕ → List ℕ → List ℕ → List ℕ → ℕ
+search-size _ _ _ partial = unknowns partial

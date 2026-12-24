@@ -1,0 +1,7 @@
+/bazel-*
+/MODULE.bazel.lock
+/user.bazelrc
+node_modules/
+.wrangler/
+/server.bin
+/image/fair-mines
