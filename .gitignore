@@ -8,3 +8,4 @@ node_modules/
 /planted.log
 /image/fair-mines.sha256
 /worker-configuration.d.ts
+/.dev.vars

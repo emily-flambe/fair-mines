@@ -2,6 +2,7 @@ const WIDTH = 9;
 const SQUARES = WIDTH * WIDTH;
 const HIDDEN = 9;
 const LONG_PRESS_MS = 420;
+const REFEREE = Math.floor(Math.random() * 3);
 
 const grid = document.querySelector(".board");
 const verdict = document.querySelector(".verdict");
@@ -11,7 +12,7 @@ const MINE = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20
 const FLAG = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 5 37 35H3Z" fill="currentColor"/></svg>`;
 const TICK = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="m6 21 10 10L35 9" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
-let board, flags, isOver, isAsking, focused, game = 0;
+let board, mark, flags, isOver, isAsking, focused, game = 0;
 
 const nameOf = (i) => `${"ABCDEFGHI"[i % WIDTH]}${Math.floor(i / WIDTH) + 1}`;
 const distance = (i, j) =>
@@ -61,7 +62,7 @@ function draw(origin = null) {
   grid.classList.toggle("over", isOver);
 }
 
-function mark(i, kind, picture, label) {
+function paint(i, kind, picture, label) {
   squares[i].classList.add(kind);
   squares[i].innerHTML = picture;
   squares[i].setAttribute("aria-label", `${nameOf(i)}, ${label}`);
@@ -70,12 +71,12 @@ function mark(i, kind, picture, label) {
 function lose(clicked, layout, safe) {
   isOver = true;
   draw();
-  layout.forEach((mine, i) => mine && mark(i, "mine", MINE, "mine"));
-  mark(clicked, "hit", MINE, "the mine that you hit");
+  layout.forEach((mine, i) => mine && paint(i, "mine", MINE, "mine"));
+  paint(clicked, "hit", MINE, "the mine that you hit");
   if (safe === null) {
     say("stop", `${nameOf(clicked)} had to be a mine`, "It was a mine in every arrangement that fits these numbers.");
   } else {
-    mark(safe, "missed", TICK, "was safe");
+    paint(safe, "missed", TICK, "was safe");
     say("stop", `${nameOf(safe)} was safe`,
       `It was clear in every arrangement that fits these numbers. ${nameOf(clicked)} could be a mine, so it was. These red mines fit everything you saw.`);
   }
@@ -84,11 +85,12 @@ function lose(clicked, layout, safe) {
 function live(clicked, turn) {
   const isFirst = board.every((value) => value === HIDDEN);
   board = Array.from(turn.board, Number);
+  mark = turn.mark;
   for (const i of flags) if (board[i] !== HIDDEN) flags.delete(i);
   isOver = turn.won;
   draw(clicked);
   if (turn.won) {
-    board.forEach((value, i) => value === HIDDEN && mark(i, "mine", MINE, "mine"));
+    board.forEach((value, i) => value === HIDDEN && paint(i, "mine", MINE, "mine"));
     say("safe", "Field cleared", "Every square left is a mine in every arrangement that fits. There is nowhere left to step.");
   } else if (isFirst) {
     say("ready", "The field is open", "From here, find a square that has to be clear. If there isn’t one, guess any square that could be clear.");
@@ -104,9 +106,11 @@ async function open(i) {
   isAsking = true;
   const asked = game;
   squares[i].classList.add("asked");
-  const slow = setTimeout(() => say("ready", "Waking the referee", "It sleeps when nobody is playing. This takes a few seconds."), 1500);
+  const slow = setTimeout(() => {
+    if (asked === game) say("ready", "Waking the referee", "It sleeps when nobody is playing. This takes a few seconds.");
+  }, 1500);
   try {
-    const reply = await fetch(`/api/play?board=${board.join("")}&c=${i}`);
+    const reply = await fetch(`/api/play?r=${REFEREE}&board=${board.join("")}&mark=${mark}&c=${i}`);
     const turn = await reply.json();
     if (asked !== game) return;
     if (!reply.ok) throw new Error(turn.error);
@@ -132,6 +136,7 @@ function toggleFlag(i) {
 function start() {
   game++;
   board = Array(SQUARES).fill(HIDDEN);
+  mark = "";
   flags = new Set();
   isOver = isAsking = false;
   focused = 40;
@@ -149,6 +154,7 @@ let wasLongPress = false;
 grid.addEventListener("pointerdown", (event) => {
   const i = indexOf(event);
   wasLongPress = false;
+  clearTimeout(press);
   if (i === null || event.pointerType === "mouse") return;
   press = setTimeout(() => {
     wasLongPress = true;
@@ -165,7 +171,7 @@ grid.addEventListener("contextmenu", (event) => {
 });
 grid.addEventListener("click", (event) => {
   const i = indexOf(event);
-  if (i === null || wasLongPress) return;
+  if (i === null || (wasLongPress && event.detail !== 0)) return;
   focused = i;
   if (flagButton.getAttribute("aria-pressed") === "true") toggleFlag(i);
   else open(i);
@@ -173,7 +179,8 @@ grid.addEventListener("click", (event) => {
 grid.addEventListener("keydown", (event) => {
   const step = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[event.key];
   const i = indexOf(event);
-  if (i === null) return;
+  if (i === null || event.ctrlKey || event.metaKey || event.altKey) return;
+  wasLongPress = false;
   if (event.key.toLowerCase() === "f") return toggleFlag(i);
   if (!step) return;
   event.preventDefault();
@@ -192,4 +199,4 @@ flagButton.addEventListener("click", () => {
 document.querySelector("#again").addEventListener("click", start);
 
 start();
-fetch("/api/wake").catch(() => {});
+fetch(`/api/wake?r=${REFEREE}`).catch(() => {});

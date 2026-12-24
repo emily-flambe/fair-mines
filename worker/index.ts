@@ -2,9 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 
 const WIDTH = 9;
 const SQUARES = WIDTH * WIDTH;
+const EMPTY = "9".repeat(SQUARES);
 const MINE_CHANCE = 0.2;
 
-const INSTANCES = 3;
+const INSTANCES = ["0", "1", "2"];
 const PORT = 8080;
 const IDLE_MS = 10 * 60 * 1000;
 const START_ATTEMPTS = 75;
@@ -12,47 +13,67 @@ const ANSWER_MS = 10_000;
 
 /** Runs one container, whose only program is the proved server. */
 export class Referee extends DurableObject<Env> {
+  private readonly container = this.ctx.container!;
   private starting: Promise<void> | undefined;
+  private stopping: Promise<void> | undefined;
   private isReady = false;
+  /** Counts the containers that this object has stopped, so that a late failure can't stop a newer one. */
+  private generation = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    const container = ctx.container!;
-    if (container.running) {
-      void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(IDLE_MS));
+    if (this.container.running) {
+      void ctx.blockConcurrencyWhile(() => this.container.setInactivityTimeout(IDLE_MS));
     }
   }
 
   async ask(path: string): Promise<{ status: number; body: string }> {
-    const container = this.ctx.container!;
-    if (!container.running || !this.isReady) {
-      this.starting ??= this.start().finally(() => (this.starting = undefined));
-      await this.starting;
-    }
-    try {
-      const reply = await container
-        .getTcpPort(PORT)
-        .fetch(`http://referee${path}`, { signal: AbortSignal.timeout(ANSWER_MS) });
-      return { status: reply.status, body: await reply.text() };
-    } catch (error) {
-      // A search that runs on would hold the container. The next try gets another hint, which avoids it.
-      this.isReady = false;
-      await container.destroy("the referee did not answer");
-      throw error;
+    for (let isRetry = false; ; isRetry = true) {
+      if (!this.container.running || !this.isReady) {
+        this.starting ??= this.start().finally(() => (this.starting = undefined));
+        await this.starting;
+      }
+      const generation = this.generation;
+      try {
+        const reply = await this.container
+          .getTcpPort(PORT)
+          .fetch(`http://referee${path}`, { signal: AbortSignal.timeout(ANSWER_MS) });
+        return { status: reply.status, body: await reply.text() };
+      } catch (error) {
+        const isCurrent = generation === this.generation;
+        if (isTimeout(error)) {
+          // A search that runs on would hold the container. The next click gets another hint, which avoids it.
+          if (isCurrent) await this.stop();
+          throw error;
+        }
+        if (isCurrent) this.isReady = false;
+        if (isRetry) throw error;
+      }
     }
   }
 
-  private async start(): Promise<void> {
-    const container = this.ctx.container!;
+  private async stop(): Promise<void> {
+    this.generation++;
     this.isReady = false;
+    this.stopping = this.container.destroy().finally(() => (this.stopping = undefined));
+    await this.stopping;
+  }
+
+  private async start(): Promise<void> {
+    await this.stopping;
+    const image = this.container.images.base;
+    // A running container outlives a deploy, and keeps its old image.
+    const running = await this.container.inspect();
+    if (running?.image && running.image !== image) await this.stop();
+
     let lastError: unknown;
     for (let attempt = 0; attempt < START_ATTEMPTS; attempt++) {
       try {
-        if (!container.running) {
-          container.start({ image: container.images.base, instance: "lite", enableInternet: false });
-          await container.setInactivityTimeout(IDLE_MS);
+        if (!this.container.running) {
+          this.container.start({ image, instance: "lite", enableInternet: false });
+          await this.container.setInactivityTimeout(IDLE_MS);
         }
-        const reply = await container
+        const reply = await this.container
           .getTcpPort(PORT)
           .fetch("http://referee/health", { signal: AbortSignal.timeout(1000) });
         await reply.body?.cancel();
@@ -67,10 +88,31 @@ export class Referee extends DurableObject<Env> {
   }
 }
 
+const isTimeout = (error: unknown) => error instanceof Error && error.name === "TimeoutError";
+
+const importKey = (env: Env) =>
+  crypto.subtle.importKey("raw", new TextEncoder().encode(env.BOARD_KEY), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+    "verify",
+  ]);
+
+async function sign(env: Env, board: string): Promise<string> {
+  const mark = await crypto.subtle.sign("HMAC", await importKey(env), new TextEncoder().encode(board));
+  return Array.from(new Uint8Array(mark), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** A made-up board can take the referee very long, so it judges only boards that a game led to. */
+async function isOurs(env: Env, board: string, mark: string): Promise<boolean> {
+  if (board === EMPTY) return true;
+  if (!/^[0-9a-f]{64}$/.test(mark)) return false;
+  const bytes = Uint8Array.from(mark.match(/../g)!, (pair) => parseInt(pair, 16));
+  return crypto.subtle.verify("HMAC", await importKey(env), bytes, new TextEncoder().encode(board));
+}
+
 /** A random layout for the referee to imitate. It needn't fit the board. */
 function randomHint(board: string, click: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(SQUARES));
-  const isFirst = !/[0-8]/.test(board);
+  const isFirst = board === EMPTY;
   const row = Math.floor(click / WIDTH);
   const column = click % WIDTH;
   return Array.from(bytes, (byte, i) => {
@@ -79,39 +121,48 @@ function randomHint(board: string, click: number): string {
   }).join("");
 }
 
-async function ask(env: Env, path: string): Promise<Response> {
-  const name = `referee-${Math.floor(Math.random() * INSTANCES)}`;
+const refuse = (status: number, error: string) => Response.json({ error }, { status });
+
+async function ask(env: Env, instance: string, path: string): Promise<Response> {
   const started = Date.now();
   try {
-    const { status, body } = await env.REFEREE.getByName(name).ask(path);
-    return new Response(body, {
+    const { status, body } = await env.REFEREE.getByName(`referee-${instance}`).ask(path);
+    const turn = JSON.parse(body) as { board?: string; mark?: string };
+    if (turn.board) turn.mark = await sign(env, turn.board);
+    return Response.json(turn, {
       status,
-      headers: {
-        "content-type": "application/json",
-        "cache-control": "no-store",
-        "server-timing": `referee;dur=${Date.now() - started}`,
-      },
+      headers: { "cache-control": "no-store", "server-timing": `referee;dur=${Date.now() - started}` },
     });
   } catch (error) {
     console.error("referee failed", error);
-    return Response.json({ error: "The referee did not answer. Try that square again." }, { status: 503 });
+    return refuse(503, "The referee did not answer. Try that square again.");
   }
 }
 
 export default {
   async fetch(request, env): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname === "/api/wake") {
-      return ask(env, "/health");
-    }
-    if (url.pathname !== "/api/play") {
+    const { pathname, searchParams } = new URL(request.url);
+    if (pathname !== "/api/wake" && pathname !== "/api/play") {
       return env.ASSETS.fetch(request);
     }
-    const board = url.searchParams.get("board") ?? "";
-    const click = Number(url.searchParams.get("c") || NaN);
+
+    const visitor = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const { success } = await env.LIMIT.limit({ key: visitor });
+    if (!success) return refuse(429, "Too many clicks. Wait a minute and try that square again.");
+
+    // A page keeps to one instance, so that it wakes the one it will use.
+    const instance = searchParams.get("r") ?? "0";
+    if (!INSTANCES.includes(instance)) return refuse(400, "bad request");
+    if (pathname === "/api/wake") return ask(env, instance, "/health");
+
+    const board = searchParams.get("board") ?? "";
+    const click = Number(searchParams.get("c") || NaN);
     if (!/^[0-9]{81}$/.test(board) || !Number.isInteger(click) || click < 0 || click >= SQUARES) {
-      return Response.json({ error: "bad request" }, { status: 400 });
+      return refuse(400, "bad request");
     }
-    return ask(env, `/play?w=${WIDTH}&board=${board}&hint=${randomHint(board, click)}&c=${click}`);
+    if (!(await isOurs(env, board, searchParams.get("mark") ?? ""))) {
+      return refuse(403, "That board did not come from this game. Start a new field.");
+    }
+    return ask(env, instance, `/play?w=${WIDTH}&board=${board}&hint=${randomHint(board, click)}&c=${click}`);
   },
 } satisfies ExportedHandler<Env>;

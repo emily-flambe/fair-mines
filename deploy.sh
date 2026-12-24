@@ -10,4 +10,12 @@ chmod +x image/fair-mines
 if ! command -v docker > /dev/null; then
   export WRANGLER_DOCKER_BIN=$PWD/image/podman.sh
 fi
-npx wrangler deploy
+
+if npx wrangler secret list 2> /dev/null | grep -q BOARD_KEY; then
+  npx wrangler deploy
+else
+  secrets=$(mktemp)
+  trap 'rm -f "$secrets"' EXIT
+  echo "BOARD_KEY=$(openssl rand -hex 32)" > "$secrets"
+  npx wrangler deploy --secrets-file "$secrets"
+fi

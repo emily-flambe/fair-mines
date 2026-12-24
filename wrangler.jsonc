@@ -14,6 +14,8 @@
   ],
   "durable_objects": { "bindings": [{ "name": "REFEREE", "class_name": "Referee" }] },
   "exports": { "Referee": { "type": "durable-object", "storage": "sqlite" } },
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "8101", "simple": { "limit": 150, "period": 60 } }],
+  "secrets": { "required": ["BOARD_KEY"] },
   "observability": { "enabled": true },
   "routes": [{ "pattern": "mines.emilycogsdill.com", "custom_domain": true }]
 }

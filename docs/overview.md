@@ -50,3 +50,5 @@ bazel build //server              # proves everything, and builds the executable
 ## Deploying
 
 `./deploy.sh` downloads the proved executable from the `server` release and runs `wrangler deploy`. It needs Docker or Podman.
+
+The Worker signs each board that it returns, and the referee judges only signed boards, since a made-up one can take very long. The key is the Worker secret `BOARD_KEY`. The first run of `./deploy.sh` creates it.
